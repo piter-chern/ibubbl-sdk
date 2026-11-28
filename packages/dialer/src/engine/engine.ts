@@ -20,6 +20,7 @@ import type { Http } from '../backend/http.js'
 import { createTokenManager } from '../backend/token-manager.js'
 import type { RefreshReason, TokenEvent, TokenManager } from '../backend/token-manager.js'
 import type { EndTarget, TokenProvider } from '../backend/types.js'
+import { consoleWarnOnce } from '../log/logger.js'
 import type { Log } from '../log/logger.js'
 import { createAudioUnlock } from '../media/audio-unlock.js'
 import type { AudioUnlock } from '../media/audio-unlock.js'
@@ -32,7 +33,7 @@ import type { DisposalRegistry } from '../platform/disposables.js'
 import type { Cancel, Platform, TabChannel } from '../platform/ports.js'
 import { startInboundCall, startOutboundCall, transitionCall } from '../state/call-machine.js'
 import type { CallEvent, CallModel, TransitionOutcome, UserCallEvent } from '../state/call-machine.js'
-import { INITIAL_DIALER, transitionDialer } from '../state/dialer-machine.js'
+import { DESTROY_WHILE_RINGING, INITIAL_DIALER, transitionDialer } from '../state/dialer-machine.js'
 import type { DialerEvent, DialerModel } from '../state/dialer-machine.js'
 import { pageCloseOrder } from '../state/effects.js'
 import type { CallPublicEvent, DialerPublicEvent, Effect, EndTargetRef, TimerName } from '../state/effects.js'
@@ -129,6 +130,9 @@ export type EngineDeps = {
 
 /** The "leave page?" text while a call rings (protectRinging). */
 export const RINGING_PROMPT = 'A call is ringing. If you leave, the caller goes to voicemail.'
+/** The one-time console warning for destroy() during a ring (R7-1). */
+export const DESTROY_WHILE_RINGING_MESSAGE = 'destroy() during a ringing call ends the ring for every rep and the dashboard; create the Dialer once at the app root'
+
 /** How long start() waits for another tab to claim a stored session. */
 export const DUPLICATE_TAB_PROBE_MS = 100
 /** Recently closed calls kept so Call objects can still read their end. */
@@ -830,9 +834,7 @@ export function createEngineCore(deps: EngineDeps): Engine {
 
     async destroy() {
       if (dialer.status === 'destroyed') return
-      // End every call first (the same synchronous path as a page close), then the dialer.
-      pageHideCallsOnly()
-      dispatchDialer({ type: 'destroy' })
+      destroyNow()
       tokens.dispose()
       registry.disposeAll()
       timers.clear()
@@ -894,13 +896,25 @@ export function createEngineCore(deps: EngineDeps): Engine {
     handledEffectKinds: () => executor.handledKinds(),
   }
 
-  function pageHideCallsOnly() {
+  /** destroy(), synchronously: the dialer row's local ignores and warning first (R7-1), then every call
+   *  closes (teardown), then the dialer's own teardown. Never blocked or delayed. */
+  function destroyNow() {
+    const ringing = [...calls.values()].filter((c) => c.model.status === 'incoming').map((c) => c.model.callRef)
+    if (ringing.length > 0) {
+      log.warn('dialer.warning', { warning: DESTROY_WHILE_RINGING, ringing: ringing.length })
+      consoleWarnOnce(DESTROY_WHILE_RINGING, DESTROY_WHILE_RINGING_MESSAGE)
+    }
+    const before = dialer.status
+    const d = transitionDialer(dialer, { type: 'destroy', ringing })
+    dialer = d.state
+    const isPre = (e: Effect) => e.kind === 'transport.ignore' || (e.kind === 'emit' && e.target === 'dialer' && e.event.name === 'warning')
     draining = true
     const closedRefs: string[] = []
     try {
+      for (const e of d.effects.filter(isPre)) executor.execute(e)
       const effects: Effect[] = []
       for (const [ref, entry] of calls) {
-        const r = transitionCall(entry.model, { type: 'pagehide' })
+        const r = transitionCall(entry.model, { type: 'teardown' })
         if (r.outcome !== 'applied') continue
         entry.model = r.state
         effects.push(...r.effects)
@@ -908,9 +922,12 @@ export function createEngineCore(deps: EngineDeps): Engine {
       }
       for (const { e } of effects.map((e, i) => ({ e, i })).sort((a, b) => pageCloseOrder(a.e) - pageCloseOrder(b.e) || a.i - b.i)) executor.execute(e)
       for (const ref of closedRefs) finalize(ref)
+      for (const e of d.effects.filter((x) => !isPre(x))) executor.execute(e)
+      while (queue.length > 0) run(queue.shift() as Job)
     } finally {
       draining = false
     }
+    if (before !== dialer.status) onDialerStatus(before)
     afterDrain()
   }
 }

@@ -44,6 +44,7 @@ function sample(type: CallEventType, m?: CallModel): CallEvent {
     case 'details': return { type, detailsCallId: 'call_9', lineId: 'line_1', lineNumber: '+19175550111', contactName: 'Casey', ...id }
     case 'outcome': return { type, outcome: 'answered_elsewhere', ...id }
     case 'pagehide': return { type }
+    case 'teardown': return { type }
   }
 }
 
@@ -353,6 +354,20 @@ describe('named races (plan §6A)', () => {
       expect(closedEmits(r.effects), s).toBe(s === 'closed' ? 0 : 1)
       expect(r.state.status).toBe('closed')
     }
+  })
+
+  test('R7-1. teardown (destroy) in every state: like pagehide, but a ringing call is not ignored again (the dialer row did)', () => {
+    for (const s of CALL_STATUSES) {
+      const m = s === 'closing' ? { ...modelIn('closing'), endRequested: true, opened: true } : modelIn(s)
+      const t = transitionCall(m, { type: 'teardown' })
+      const p = transitionCall(m, { type: 'pagehide' })
+      const io = kinds(t.effects).filter((k) => k.startsWith('transport.') || k.startsWith('beacon.'))
+      if (s === 'incoming' || s === 'settling') expect(io, s).toEqual([])
+      else expect(kinds(t.effects), s).toEqual(kinds(p.effects))
+      expect(closedEmits(t.effects), s).toBe(s === 'closed' ? 0 : 1)
+      expect(t.state.status).toBe('closed')
+    }
+    expect(transitionCall(modelIn('incoming'), { type: 'teardown' }).state.closeReason).toBe('not_answered_here')
   })
 
   test('10. mute() / sendDigits() outside open → invalid_state, no effect', () => {

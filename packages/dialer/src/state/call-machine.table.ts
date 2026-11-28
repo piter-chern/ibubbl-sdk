@@ -96,6 +96,8 @@ export type CallEvent =
   | ({ readonly type: 'closeDeadline' } & Ids)
   // lifecycle
   | { readonly type: 'pagehide' }
+  /** destroy(): like pagehide, but a ringing call's local ignore is the dialer machine's (R7-1). */
+  | { readonly type: 'teardown' }
 
 /** A call event's type. */
 export type CallEventType = CallEvent['type']
@@ -107,7 +109,7 @@ export const CALL_EVENT_TYPES: readonly CallEventType[] = [
   'audioArrived', 'warning', 'warningCleared', 'muted',
   'prepared', 'prepareFailed', 'details', 'outcome',
   'outcomeDeadline', 'audioDeadline', 'holdDeadline', 'closeDeadline',
-  'pagehide',
+  'pagehide', 'teardown',
 ]
 
 /** Where an event comes from (the source decides how "invalid" is reported). */
@@ -121,7 +123,7 @@ export const CALL_EVENT_SOURCE: { readonly [T in CallEventType]: CallEventSource
   warning: 'transport', warningCleared: 'transport', muted: 'transport',
   prepared: 'backend', prepareFailed: 'backend', details: 'backend', outcome: 'backend',
   outcomeDeadline: 'timer', audioDeadline: 'timer', holdDeadline: 'timer', closeDeadline: 'timer',
-  pagehide: 'lifecycle',
+  pagehide: 'lifecycle', teardown: 'lifecycle',
 }
 
 /** A transition's result before the outcome is attached. */
@@ -331,6 +333,8 @@ const H = {
       { kind: 'transport.disconnect', callRef: m.callRef }, timerStart(m, 'closeDeadline', CLOSE_DEADLINE_MS),
     ]),
   pagehideRinging: (m: CallModel): Step => close(m, 'not_answered_here', null, [{ kind: 'transport.ignore', callRef: m.callRef }]),
+  // destroy() while ringing: the dialer row already ignored the call locally (R7-1).
+  teardownRinging: (m: CallModel): Step => close(m, 'not_answered_here', null),
   pagehideAccepting: (m: CallModel): Step => close(m, 'not_answered_here', null, [{ kind: 'transport.disconnect', callRef: m.callRef }]),
 
   // ---- settling / closing -----------------------------------------------------------
@@ -355,7 +359,7 @@ const BASE = {
   transportClosed: I, audioArrived: I, warning: I, warningCleared: I, muted: I,
   prepared: I, prepareFailed: I, details: I, outcome: I,
   outcomeDeadline: I, audioDeadline: I, holdDeadline: I, closeDeadline: I,
-  pagehide: I,
+  pagehide: I, teardown: I,
 } as const satisfies { readonly [T in CallEventType]: Cell<T> }
 
 /** The call transition table (plan §6A). */
@@ -366,6 +370,7 @@ export const CALL_TABLE: CallTable = {
     prepared: H.prepared,
     prepareFailed: H.prepareFailed,
     pagehide: H.closeCancelled,
+    teardown: H.closeCancelled,
   },
   connecting: {
     ...BASE,
@@ -381,6 +386,7 @@ export const CALL_TABLE: CallTable = {
     warningCleared: H.warningCleared,
     details: H.details,
     pagehide: H.pagehideOutboundPending,
+    teardown: H.pagehideOutboundPending,
   },
   ringing: {
     ...BASE,
@@ -395,6 +401,7 @@ export const CALL_TABLE: CallTable = {
     warningCleared: H.warningCleared,
     details: H.details,
     pagehide: H.pagehideOutboundPending,
+    teardown: H.pagehideOutboundPending,
   },
   open: {
     ...BASE,
@@ -411,6 +418,7 @@ export const CALL_TABLE: CallTable = {
     details: H.details,
     audioDeadline: H.audioDeadline,
     pagehide: H.pagehideAnswered,
+    teardown: H.pagehideAnswered,
   },
   reconnecting: {
     ...BASE,
@@ -426,6 +434,7 @@ export const CALL_TABLE: CallTable = {
     audioDeadline: H.audioDeadline,
     holdDeadline: H.holdDeadline,
     pagehide: H.pagehideAnswered,
+    teardown: H.pagehideAnswered,
   },
   incoming: {
     ...BASE,
@@ -442,6 +451,7 @@ export const CALL_TABLE: CallTable = {
     warningCleared: H.warningCleared,
     details: H.details,
     pagehide: H.pagehideRinging,
+    teardown: H.teardownRinging,
   },
   accepting: {
     ...BASE,
@@ -456,6 +466,7 @@ export const CALL_TABLE: CallTable = {
     warningCleared: H.warningCleared,
     details: H.details,
     pagehide: H.pagehideAccepting,
+    teardown: H.pagehideAccepting,
   },
   settling: {
     ...BASE,
@@ -464,6 +475,7 @@ export const CALL_TABLE: CallTable = {
     outcome: H.outcome,
     outcomeDeadline: H.outcomeDeadline,
     pagehide: H.pagehideRinging,
+    teardown: H.teardownRinging,
   },
   closing: {
     ...BASE,
@@ -474,6 +486,7 @@ export const CALL_TABLE: CallTable = {
     transportClosed: H.closingEnded,
     closeDeadline: H.closeDeadline,
     pagehide: H.pagehideClosing,
+    teardown: H.pagehideClosing,
   },
   closed: {
     ...BASE,

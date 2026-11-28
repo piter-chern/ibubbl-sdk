@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
-  DIALER_EVENT_TYPES, DIALER_STATUSES, DIALER_TABLE, DIALER_USER_EVENTS, INITIAL_DIALER, OFFLINE, REGISTRATION_LOST, transitionDialer,
+  DESTROY_WHILE_RINGING, DIALER_EVENT_TYPES, DIALER_STATUSES, DIALER_TABLE, DIALER_USER_EVENTS, INITIAL_DIALER, OFFLINE, REGISTRATION_LOST, transitionDialer,
 } from './dialer-machine.js'
 import type { DialerEvent, DialerEventType, DialerModel, DialerStatus } from './dialer-machine.js'
 import type { Effect } from './effects.js'
@@ -10,6 +10,7 @@ function sample(type: DialerEventType): DialerEvent {
   switch (type) {
     case 'refreshFailed': return { type, error: { code: 'token_unavailable', retryable: true }, fatal: false, retryInMs: 5_000 }
     case 'startFailed': return { type, error: { code: 'microphone_unavailable', retryable: false } }
+    case 'destroy': return { type, ringing: [] }
     default: return { type }
   }
 }
@@ -101,7 +102,7 @@ describe('lifecycle', () => {
 
   test('destroy from anywhere: release token (when held), destroy device, release media, destroyed; then absorbing', () => {
     for (const s of DIALER_STATUSES.filter((x) => x !== 'destroyed')) {
-      const r = transitionDialer(modelIn(s), { type: 'destroy' })
+      const r = transitionDialer(modelIn(s), { type: 'destroy', ringing: [] })
       expect(r.state.status).toBe('destroyed')
       const want = s === 'idle' ? ['transport.destroy', 'media.release', 'emit:destroyed'] : ['beacon.releaseToken', 'transport.destroy', 'media.release', 'emit:destroyed']
       expect(kinds(r.effects), s).toEqual(want)
@@ -109,6 +110,20 @@ describe('lifecycle', () => {
     const d = modelIn('destroyed')
     for (const t of DIALER_EVENT_TYPES) expect(transitionDialer(d, sample(t)).state).toBe(d)
     expect(transitionDialer(d, { type: 'start' }).outcome).toBe('invalid_state')
+  })
+})
+
+describe('R7-1: destroy while a call is in incoming', () => {
+  test('→ transport.ignore per ringing call + warning destroy_while_ringing + the full teardown → destroyed', () => {
+    for (const s of DIALER_STATUSES.filter((x) => x !== 'destroyed')) {
+      const r = transitionDialer(modelIn(s), { type: 'destroy', ringing: ['c_1', 'c_2'] })
+      expect(r.state.status, s).toBe('destroyed')
+      const teardown = s === 'idle' ? ['transport.destroy', 'media.release', 'emit:destroyed'] : ['beacon.releaseToken', 'transport.destroy', 'media.release', 'emit:destroyed']
+      expect(kinds(r.effects), s).toEqual(['transport.ignore', 'transport.ignore', 'emit:warning', ...teardown])
+      expect(r.effects[2]).toEqual({ kind: 'emit', target: 'dialer', event: { name: 'warning', warning: DESTROY_WHILE_RINGING } })
+    }
+    const d = modelIn('destroyed')
+    expect(transitionDialer(d, { type: 'destroy', ringing: ['c_1'] }).state).toBe(d)
   })
 })
 

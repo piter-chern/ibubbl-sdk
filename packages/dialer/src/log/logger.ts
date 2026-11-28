@@ -78,5 +78,19 @@ export function createLog({ logger, level = 'warn' }: { logger?: SdkLogger | und
   }
 }
 
+const warnedOnce = new Set<string>()
+
+/** console.warn once per page for `key`, whatever logger and level the app chose: for mistakes the
+ *  app must see in development (e.g. destroy() during a ringing call, R7-1). Never throws. */
+export function consoleWarnOnce(key: string, message: string): void {
+  if (warnedOnce.has(key)) return
+  warnedOnce.add(key)
+  try {
+    console.warn(`[ibubbl] ${message}`)
+  } catch {
+    // no console
+  }
+}
+
 /** A log that writes nothing. */
 export const silentLog: Log = createLog({ logger: { error: () => {}, warn: () => {}, info: () => {}, debug: () => {} }, level: 'error' })

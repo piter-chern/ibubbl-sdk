@@ -288,7 +288,7 @@ describe('effect coverage', () => {
       for (const t of DIALER_EVENT_TYPES) {
         if (typeof DIALER_TABLE[status][t] !== 'function') continue
         const m = { ...INITIAL_DIALER, status, hasCredentials: true, online: t !== 'online', reregisterPending: true }
-        const event = (t === 'refreshFailed' ? { type: t, error: { code: 'token_unavailable', retryable: true }, fatal: false, retryInMs: 1 } : t === 'startFailed' ? { type: t, error: { code: 'microphone_unavailable', retryable: false } } : { type: t }) as DialerEvent
+        const event = (t === 'destroy' ? { type: t, ringing: ['c_1'] } : t === 'refreshFailed' ? { type: t, error: { code: 'token_unavailable', retryable: true }, fatal: false, retryInMs: 1 } : t === 'startFailed' ? { type: t, error: { code: 'microphone_unavailable', retryable: false } } : { type: t }) as DialerEvent
         for (const e of transitionDialer(m, event).effects) produced.add(e.kind)
       }
     }
@@ -328,7 +328,7 @@ function sampleCall(t: CallEventType, callRef: string): CallEvent {
     outcome: { type: 'outcome', outcome: 'missed', ...id },
   }
   if (map[t]) return map[t]
-  if (['accept', 'ignore', 'hangup', 'pagehide'].includes(t)) return { type: t } as CallEvent
+  if (['accept', 'ignore', 'hangup', 'pagehide', 'teardown'].includes(t)) return { type: t } as CallEvent
   return { type: t, ...id } as CallEvent
 }
 

@@ -31,7 +31,7 @@ export type DialerEvents = {
   audio: [info: { readonly playable: boolean }]
   /** The same user's live calls changed. */
   liveCalls: [calls: readonly LiveCall[]]
-  /** A dialer warning started: `registration_lost`, `offline`, `audio_blocked`, `session_mismatch`, `input_device_lost`, `output_device_lost`. */
+  /** A dialer warning started: `registration_lost`, `offline`, `audio_blocked`, `session_mismatch`, `input_device_lost`, `output_device_lost`, `destroy_while_ringing` (destroy() ended a ringing call's ring for everyone: create the Dialer once at the app root). */
   warning: [warning: string]
   /** A dialer warning ended. */
   warningCleared: [warning: string]
@@ -256,7 +256,7 @@ export class Dialer {
     }
   }
 
-  /** Ends every call, releases the token and the microphone, removes every listener. */
+  /** Ends every call, releases the token and the microphone, removes every listener. Calling it while a call rings ends that ring for every rep and the dashboard (warning `destroy_while_ringing`): create the Dialer once, at the app root. */
   async destroy(): Promise<void> {
     await this.#engine.destroy()
     this.#calls.clear()
