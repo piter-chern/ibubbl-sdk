@@ -1,0 +1,28 @@
+{
+  "name": "@ibubbl/dialer-protocol",
+  "version": "0.0.0",
+  "description": "iBubbl dialer protocol: call states, close reasons, error codes and shared helpers. Zero runtime dependencies.",
+  "license": "MIT",
+  "private": false,
+  "type": "module",
+  "repository": { "type": "git", "url": "git+https://github.com/piter-chern/ibubbl-sdk.git", "directory": "packages/protocol" },
+  "homepage": "https://docs.ibubbl.com",
+  "sideEffects": false,
+  "files": ["dist", "README.md", "LICENSE"],
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+      "require": { "types": "./dist/index.d.cts", "default": "./dist/index.cjs" }
+    },
+    "./package.json": "./package.json"
+  },
+  "engines": { "node": ">=22.14" },
+  "publishConfig": { "access": "public", "provenance": true },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}

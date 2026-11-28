@@ -1,0 +1,45 @@
+name: Publish
+
+# Publishes to npm with trusted publishing (OIDC) and provenance, on a version
+# tag only. It does nothing until the repo owner has OK'd a first publish:
+#   1. npm: configure trusted publishing for each package (this repo + this
+#      workflow file + environment "npm-publish");
+#   2. GitHub: create the environment "npm-publish" with a required reviewer,
+#      and set the repository variable NPM_PUBLISH_ENABLED=true.
+# No npm token exists or is needed.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: vars.NPM_PUBLISH_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: npm-publish
+    permissions:
+      contents: read
+      id-token: write # OIDC for npm trusted publishing + provenance
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.x' # >= 22.14
+          registry-url: 'https://registry.npmjs.org'
+      - run: npm install -g npm@11.21.3 # >= 11.5.1 for trusted publishing
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run lint:deps
+      - run: npm test
+      - run: npm run build
+      - run: npm run check:pack
+      - run: npm run test:dts
+      # Only the packages that are built so far; private ones are never sent.
+      - run: npm publish --provenance --access public --workspace packages/protocol --workspace packages/dialer

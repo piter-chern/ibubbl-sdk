@@ -1,0 +1,61 @@
+{
+  "name": "@ibubbl/dialer-server",
+  "version": "0.0.0",
+  "description": "Server-only helpers for the iBubbl dialer: token minting and the event feed. Uses your API key; never runs in a browser.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/piter-chern/ibubbl-sdk.git",
+    "directory": "packages/dialer-server"
+  },
+  "homepage": "https://docs.ibubbl.com",
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "browser": {
+        "import": {
+          "types": "./dist/browser-stub.d.ts",
+          "default": "./dist/browser-stub.js"
+        },
+        "require": {
+          "types": "./dist/browser-stub.d.cts",
+          "default": "./dist/browser-stub.cjs"
+        }
+      },
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=22.14"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@ibubbl/dialer-protocol": "0.0.0"
+  },
+  "browser": "./dist/browser-stub.js"
+}
