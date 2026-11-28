@@ -1,0 +1,650 @@
+/** One limit: how much is used and the limit, null when it is off. */
+type AllowanceCounter = {
+    used: number;
+    limit: number | null;
+};
+/** A line's limit state: hard = the next call from it would be refused; soft
+ *  = one of its limits is 80% used or more. */
+type AllowanceLineState = 'ok' | 'soft' | 'hard';
+/** One line's limits. */
+type AllowanceLine = {
+    line_number: string;
+    /** hard: the next call from this number would be refused; soft: one of its
+     *  limits is 80% used or more. */
+    state: AllowanceLineState;
+    calls_last_minute: AllowanceCounter;
+    calls_last_hour: AllowanceCounter;
+    calls_today: AllowanceCounter;
+    numbers_today: AllowanceCounter;
+    at_once: AllowanceCounter;
+};
+/** The backend's allowance (dialer mints, /embed/dialer/launch, /token,
+ *  /calls/prepare). Shadow: counted, never refused. */
+type CallAllowance = {
+    mode: 'enforce' | 'shadow';
+    resets_at: string;
+    session: {
+        calls_last_10_min: AllowanceCounter;
+        at_once: AllowanceCounter;
+    } | null;
+    customer: {
+        calls_today: AllowanceCounter;
+        numbers_today: AllowanceCounter;
+        at_once: AllowanceCounter;
+        minutes_today: AllowanceCounter;
+    };
+    lines: AllowanceLine[];
+};
+/** The backend's allowance if it has the expected shape, else null (the
+ *  backend sends null when it couldn't read the limits in time; a dialer
+ *  never trusts more than it checks). */
+declare function readAllowance(value: unknown): CallAllowance | null;
+/** The dialer's one line about the limits, or null (nothing to say, or the
+ *  account is in shadow: no "limit reached" in the UI then). hard on every
+ *  line, or a session/customer counter at its limit → a stop line; soft
+ *  somewhere → a heads-up. */
+declare function allowanceSummary(allowance: CallAllowance | null): {
+    level: 'warning' | 'stop';
+    text: string;
+} | null;
+/** How long until a call_limit_reached refusal may work: the body's
+ *  retry_at (Retry-After isn't readable cross-origin), or 5 s for an at-once
+ *  limit (retry_at null). null for any other code. */
+declare function callLimitRetryMs(failure: {
+    code: string | null;
+    detail?: Record<string, unknown> | null;
+}, nowMs: number): number | null;
+
+/** Token renewal's fast lane: waits after attempt 1, 2, 3 (then the slow lane). */
+declare const TOKEN_RETRY_DELAYS_MS: readonly number[];
+/** Token renewal's slow lane: one attempt a minute until one works or the
+ *  session is over. */
+declare const SLOW_LANE_MS = 60000;
+/** After a 429 the next wait is at least this long (the backend's limits are
+ *  per-minute windows), unless Retry-After says longer. */
+declare const RATE_LIMIT_WAIT_MS = 60000;
+/** The dashboard softphone's lead: its device asks for a new token this long
+ *  before the old one expires. */
+declare const TOKEN_REFRESH_LEAD_MS = 60000;
+/** Ending a call on the voice service: waits between attempts (#466/#476). */
+declare const END_RETRY_DELAYS_MS: readonly number[];
+/** /calls/{id}/answered: one retry after this long (#73). */
+declare const ANSWERED_RETRY_MS = 3000;
+/** GET /calls/{id}: one retry after this long. */
+declare const CALL_DETAILS_RETRY_MS = 1000;
+/** The ring outcome (#457): attempt 2 after this long ... */
+declare const RING_OUTCOME_RETRY_MS = 1000;
+/** ... and no answer at all after this long counts as "can't say". */
+declare const RING_OUTCOME_DEADLINE_MS = 3000;
+/** An answered call survives a signalling outage this long (#475). */
+declare const CALL_SIGNALING_HOLD_MS = 30000;
+/** After the device loses its registration, the one automatic re-register
+ *  waits this long (plus jitter). */
+declare const REREGISTER_DELAY_MS = 5000;
+/** Full jitter of ±30% around a wait. */
+declare const JITTER_RATIO = 0.3;
+/** A wait with ±30% jitter. `random` returns [0, 1) (Math.random's contract);
+ *  the result is never negative. */
+declare function jittered(ms: number, random: () => number): number;
+/** The wait after attempt `attempt` (0-based) of a schedule; past its end,
+ *  `tail` (null: no more attempts). */
+declare function scheduledDelay(schedule: readonly number[], attempt: number, tail: number | null): number | null;
+/** A refresh run's outcome as health: ok, still trying, or a lane used up. */
+type TokenHealth = 'ok' | 'reconnecting' | 'offline';
+/** What one refresh run needs. */
+type TokenRefreshDeps = {
+    /** Waits after attempt 1, 2, ...; one more attempt than there are delays. */
+    delays: readonly number[];
+    fetchToken: () => Promise<string>;
+    updateToken: (token: string) => void | Promise<void>;
+    wait: (ms: number) => Promise<void>;
+    /** False once the owner is gone: stop without another call or report. */
+    alive: () => boolean;
+    /** Every run that is not stopped ends with exactly one 'ok' or 'offline'.
+     *  'reconnecting' comes first only from the second failure on: a single
+     *  blip that the first retry fixes never shows. */
+    onHealth: (health: TokenHealth, error?: unknown) => void;
+};
+/** Fetches a token, retrying on `delays`. A loop, not recursion. */
+declare function refreshTokenWithRetry(deps: TokenRefreshDeps): Promise<TokenHealth | 'stopped'>;
+/** What a renewal needs. */
+type TokenRenewalDeps = {
+    /** refreshTokenWithRetry (injected so tests can drive it). */
+    refresh: (deps: TokenRefreshDeps) => Promise<TokenHealth | 'stopped'>;
+    /** The fast lane's waits. */
+    delays: readonly number[];
+    fetchToken: () => Promise<string>;
+    updateToken: (token: string) => void | Promise<void>;
+    /** False once the owner is gone. */
+    alive: () => boolean;
+    /** True when the refusal ended the session (the caller already handled it). */
+    isFatal: (err: unknown) => boolean;
+    isRateLimited: (err: unknown) => boolean;
+    /** 'reconnecting' from the second failure of a run, 'ok' on success,
+     *  'offline' when a lane is used up. Never after a fatal refusal. */
+    onHealth: (health: TokenHealth) => void;
+    /** Every non-fatal failed attempt, with the wait before the next one. */
+    onFailure: (err: unknown, nextWaitMs: number) => void;
+    /** The owner's timer: timers die with the owner. */
+    setTimer: (fn: () => void, ms: number) => void;
+    /** Retry-After of a refusal in ms, when it carries one. */
+    retryAfterMs?: (err: unknown) => number | null;
+    /** Jitter applied to every wait (plan §6A: every backoff is jittered). */
+    jitter?: (ms: number) => number;
+};
+/** A running renewal. */
+type TokenRenewal = {
+    /** Renew now; if a renewal is waiting between attempts, try at once. */
+    run(): void;
+    isRunning(): boolean;
+};
+/** A token renewal (one at a time). */
+declare function createTokenRenewal(deps: TokenRenewalDeps): TokenRenewal;
+
+/** The protocol version these types describe (`ibubbl:hello { protocol: 2 }`). */
+declare const PROTOCOL_VERSION = 2;
+/** Which way a call goes: `inbound` rang here, `outbound` was placed here. */
+type CallDirection = 'inbound' | 'outbound';
+/** A call's state as the CRM sees it. connecting: outbound, placed, not yet
+ *  ringing; ringing: outbound callee alerted (early_media says whether audio
+ *  already plays), or inbound ringing here; open: media flows; reconnecting:
+ *  media or signalling dropped, the voice service is recovering; closed:
+ *  over, once. */
+type CallState = 'connecting' | 'ringing' | 'open' | 'reconnecting' | 'closed';
+/** What the backend says happened to an inbound ring that stopped here
+ *  without an answer (GET /embed/dialer/calls/{id}/outcome, Task #457). */
+type RingOutcome = 'answered_elsewhere' | 'missed' | 'cancelled';
+/** The voice device's registration state (`ibubbl:connection`). */
+type DeviceConnectionState = 'unregistered' | 'registering' | 'registered' | 'destroyed';
+/** Whether the browser says it is online. */
+type NetworkState = 'online' | 'offline';
+/** Where an error happened (`ibubbl:error` source). */
+type ErrorSource = 'launch' | 'token' | 'microphone' | 'device' | 'call' | 'dial';
+/** A device state string as one of ours; anything unknown reads as unregistered. */
+declare function deviceConnectionState(state: unknown): DeviceConnectionState;
+/** Call warning names are short kebab-case words (high-jitter, low-mos,
+ *  ice-connectivity-lost, …); anything else is dropped (null). */
+declare function warningName(name: unknown): string | null;
+
+/** The stable set of error codes. `retryable` is fixed per code: whether
+ *  trying the same thing again later can work. Never rename or remove one;
+ *  add new ones (snake_case, matching the backend's `detail.error`). */
+declare const DIALER_ERRORS: {
+    /** The embedded dialer's launch link is not valid. */
+    readonly link_invalid: {
+        readonly retryable: false;
+    };
+    /** The embedded dialer's launch link was already used. */
+    readonly link_used: {
+        readonly retryable: false;
+    };
+    /** The embedded dialer's launch link expired. */
+    readonly link_expired: {
+        readonly retryable: false;
+    };
+    /** The page's origin is not one the session allows. */
+    readonly origin_not_allowed: {
+        readonly retryable: false;
+    };
+    /** The dialer session ended (revoked, expired, or its credential is wrong). */
+    readonly session_ended: {
+        readonly retryable: false;
+    };
+    /** Calling from a dialer is not enabled for this account. */
+    readonly dialer_not_enabled: {
+        readonly retryable: false;
+    };
+    /** The iBubbl account is not active. */
+    readonly account_inactive: {
+        readonly retryable: false;
+    };
+    /** Too many requests; wait and retry (`retry_in_s`). */
+    readonly rate_limited: {
+        readonly retryable: true;
+    };
+    /** A calling token could not be obtained or renewed; renewal keeps trying. */
+    readonly token_unavailable: {
+        readonly retryable: true;
+    };
+    /** The microphone is denied, missing or in use. */
+    readonly microphone_unavailable: {
+        readonly retryable: false;
+    };
+    /** iBubbl or the voice service could not be reached. */
+    readonly connection_failed: {
+        readonly retryable: true;
+    };
+    /** The call failed. */
+    readonly call_failed: {
+        readonly retryable: true;
+    };
+    /** The number can't be read as a phone number. */
+    readonly invalid_number: {
+        readonly retryable: false;
+    };
+    /** Calls to this number are not allowed (international or premium). */
+    readonly number_not_allowed: {
+        readonly retryable: false;
+    };
+    /** No line can place or take this call. */
+    readonly line_unavailable: {
+        readonly retryable: false;
+    };
+    /** The request was refused for another reason. */
+    readonly request_refused: {
+        readonly retryable: false;
+    };
+    /** A call over one of the account's calling limits; `retry_in_s` says when
+     *  the reported limit frees up (backend migration 0203). */
+    readonly call_limit_reached: {
+        readonly retryable: true;
+    };
+    /** Warning only: the browser blocks audio until a click calls enableAudio(). */
+    readonly audio_blocked: {
+        readonly retryable: false;
+    };
+    /** The call is owned by another tab or user; only its owner can end it. */
+    readonly call_owned_elsewhere: {
+        readonly retryable: false;
+    };
+    /** The contact opted out of calls. */
+    readonly number_suppressed: {
+        readonly retryable: false;
+    };
+    /** The chosen (or conversation) line is not one this session may call from. */
+    readonly line_not_allowed: {
+        readonly retryable: false;
+    };
+    /** The conversation's line can't place calls now; pick another line. */
+    readonly line_unusable: {
+        readonly retryable: false;
+    };
+    /** The command doesn't fit the current state (e.g. accept() on a closed call). */
+    readonly invalid_state: {
+        readonly retryable: false;
+    };
+    /** The token or session belongs to a different session than the live one. */
+    readonly session_mismatch: {
+        readonly retryable: false;
+    };
+    /** This idempotency key already placed a call (`call_id` says which). */
+    readonly idempotency_key_used: {
+        readonly retryable: false;
+    };
+    /** This idempotency key was used for a different request. */
+    readonly idempotency_conflict: {
+        readonly retryable: false;
+    };
+    /** The prepared call attempt expired before it was placed; place it again. */
+    readonly attempt_expired: {
+        readonly retryable: true;
+    };
+    /** The dialer token used up its calls; a new token is fetched first. */
+    readonly token_call_limit: {
+        readonly retryable: true;
+    };
+    /** A line id the session asked for does not exist on the account. */
+    readonly line_not_found: {
+        readonly retryable: false;
+    };
+    /** Anything not mapped to a code above. */
+    readonly unknown_error: {
+        readonly retryable: false;
+    };
+};
+/** One of the stable error codes. */
+type DialerErrorCode = keyof typeof DIALER_ERRORS;
+/** A code with its fixed `retryable`. */
+type DialerErrorInfo = {
+    code: DialerErrorCode;
+    retryable: boolean;
+};
+/** Whether a string is one of the stable codes. */
+declare function isDialerErrorCode(code: unknown): code is DialerErrorCode;
+/** A code with its fixed `retryable`. */
+declare function errorInfo(code: DialerErrorCode): DialerErrorInfo;
+/** A refusal from the backend's /embed/dialer/* routes (status + the
+ *  response's `detail.error`; status 0 = the request never got an answer)
+ *  as a stable code. `source` is where it happened: /launch is the only
+ *  place where invalid_credential means a wrong launch link rather than an
+ *  ended session. */
+declare function errorForApi(failure: {
+    status: number;
+    code: string | null | undefined;
+}, source: ErrorSource): DialerErrorCode;
+/** Voice-service error codes as a stable code (the embedded dialer's rule;
+ *  @ibubbl/dialer's adapter has its own full table). */
+declare function errorForTwilio(code: number | null | undefined, source: 'device' | 'call'): DialerErrorCode;
+/** A short English line for a getUserMedia rejection (DOMException name). */
+declare function microphoneMessage(name: string | null | undefined): string;
+/** Why a microphone could not be used, from a getUserMedia rejection's
+ *  DOMException name (the §6A error table's `detail`). */
+type MicrophoneDetail = 'denied' | 'not_found' | 'in_use' | 'unknown';
+/** A getUserMedia rejection's DOMException name as a `detail`. */
+declare function microphoneDetail(name: string | null | undefined): MicrophoneDetail;
+
+/** Why a call closed. The contract lists all of them; a dialer sends only
+ *  what it can prove (see closeReason). An inbound ring that stops without
+ *  an answer here gets one bare 'cancel' from the voice service whatever
+ *  happened, so the dialer asks the backend (Task #457): answered_elsewhere,
+ *  missed or an inbound cancelled when it says so, not_answered_here when it
+ *  can't. */
+type CloseReason = 'completed' | 'failed' | 'rejected' | 'not_answered_here' | 'cancelled' | 'busy' | 'no_answer' | 'missed' | 'answered_elsewhere';
+/** Every close reason, in the contract's order. */
+declare const CLOSE_REASONS: readonly CloseReason[];
+/** What the dialer knows when a call ends. Flags the dialer sets (declined,
+ *  localHangup, forced) — never vendor event names: a device teardown
+ *  rejects ringing calls, which must not read as a Decline. */
+type CloseFacts = {
+    direction: CallDirection;
+    /** Media flowed here (the call was accepted). */
+    opened: boolean;
+    /** The rep pressed Decline here (a local ignore). */
+    declined: boolean;
+    /** The rep pressed Hang up here. */
+    localHangup: boolean;
+    /** The dialer itself gave up on the call (it closed without an event). */
+    forced: DialerErrorCode | null;
+    /** The call's first voice-service error. beforeEnd: the end followed it in
+     *  the same synchronous task — the order for a HANGUP that carries an error
+     *  (busy: the error, then the disconnect). Media failures disconnect first
+     *  and report after; an error the dialer acts on later (a forced
+     *  disconnect) is not HANGUP-shaped either. */
+    error: {
+        code: number | null;
+        beforeEnd: boolean;
+    } | null;
+    /** Inbound only: what the backend said about a ring that stopped here
+     *  without an answer (absent: it wasn't asked, or couldn't say). */
+    elsewhere?: RingOutcome | null;
+};
+/** The one close reason (and error, for `failed`) that the facts prove. */
+declare function closeReason(f: CloseFacts): {
+    reason: CloseReason;
+    error?: DialerErrorInfo;
+};
+/** Whether an error code on an unanswered outbound call is a close reason
+ *  (busy / no answer), not something to report as an error. */
+declare function isCallOutcomeCode(code: number | null | undefined, direction: CallDirection, opened: boolean): boolean;
+/** What a dialer does once a call 'error' has finished emitting:
+ *  'none'    — the call already ended, or it was answered and goes on (an
+ *              error alone never ends an answered call: e.g. DTMF that
+ *              couldn't be sent while signalling reconnects);
+ *  'end'     — the voice service closed it: run the end path;
+ *  'give-up' — never answered and still not closed (e.g. stuck in
+ *              'connecting' after a failed media setup): disconnect it. */
+declare function afterCallError(f: {
+    ended: boolean;
+    status: string | null;
+    opened: boolean;
+}): 'none' | 'end' | 'give-up';
+
+type CallFields = {
+    protocol: 2;
+    call_ref: string;
+    call_id: string | null;
+    seq: number;
+    at: string;
+};
+/** `ibubbl:call-state`: one call's state change. */
+type CallStateMessage = CallFields & {
+    type: 'ibubbl:call-state';
+    direction: CallDirection;
+    number: string;
+    state: CallState;
+    previous: CallState | null;
+    early_media?: boolean;
+    reason?: CloseReason;
+    duration_s?: number | null;
+    error?: DialerErrorInfo;
+};
+/** `ibubbl:error`: one error, with its stable code. */
+type DialerErrorMessage = {
+    type: 'ibubbl:error';
+    protocol: 2;
+    code: DialerErrorCode;
+    retryable: boolean;
+    source: ErrorSource;
+    message: string;
+    at: string;
+    status?: number;
+    twilio_code?: number;
+    retry_in_s?: number;
+    call_ref?: string;
+    call_id?: string | null;
+};
+/** A forwarded log line's level. */
+type LogLevel = 'warn' | 'error';
+/** `ibubbl:log` (session option debug_log): one scrubbed warn/error line. */
+type DialerLogMessage = {
+    type: 'ibubbl:log';
+    protocol: 2;
+    level: LogLevel;
+    message: string;
+    at: string;
+};
+/** `ibubbl:allowance`: the calling limits changed. */
+type DialerAllowanceMessage = {
+    type: 'ibubbl:allowance';
+    protocol: 2;
+    allowance: CallAllowance;
+    at: string;
+};
+/** Every protocol-2 message. */
+type Protocol2Message = {
+    type: 'ibubbl:hello';
+    protocol: 2;
+    at: string;
+} | {
+    type: 'ibubbl:connection';
+    protocol: 2;
+    device: DeviceConnectionState;
+    network: NetworkState;
+    at: string;
+} | CallStateMessage | (CallFields & {
+    type: 'ibubbl:call-warning';
+    name: string;
+}) | (CallFields & {
+    type: 'ibubbl:call-warning-cleared';
+    name: string;
+}) | (CallFields & {
+    type: 'ibubbl:call-mute';
+    muted: boolean;
+}) | DialerErrorMessage | DialerLogMessage | DialerAllowanceMessage;
+/** A time in ms as the ISO string every message carries. */
+declare const isoAt: (ms: number) => string;
+/** `ibubbl:hello`. */
+declare function helloMessage(nowMs: number): Protocol2Message;
+/** `ibubbl:connection`. */
+declare function connectionMessage(device: DeviceConnectionState, network: NetworkState, nowMs: number): Protocol2Message;
+/** `ibubbl:allowance`. */
+declare function allowanceMessage(allowance: CallAllowance, nowMs: number): DialerAllowanceMessage;
+/** The optional parts of an error message. */
+type ErrorExtras = {
+    status?: number;
+    twilioCode?: number | null;
+    retryInMs?: number | null;
+    callRef?: string | null;
+    callId?: string | null;
+};
+/** One ibubbl:error. Optional fields appear only when known (no undefined
+ *  keys: postMessage would carry them). */
+declare function errorMessage(code: DialerErrorCode, source: ErrorSource, message: string, nowMs: number, extras?: ErrorExtras): DialerErrorMessage;
+/** An ibubbl:dial from the CRM: null when it isn't one or comes from another
+ *  origin (ignored, never answered: no oracle for other sites), else whether
+ *  its number could be read. */
+declare function readDialRequest(event: {
+    origin?: unknown;
+    data?: unknown;
+}, allowedOrigin: string | null, normalize: (raw: string | null) => string | null): {
+    to: string;
+} | {
+    invalid: true;
+} | null;
+/** What the rep typed (or the CRM sent), as E.164, or null if it can't be
+ *  one. US/Canada numbers may be written without +1; any other country
+ *  needs its +. The backend re-checks everything (and blocks international
+ *  calls); this only decides whether a call can be attempted. Ported from
+ *  the dashboard's lib/embed-dialer-core.ts. */
+declare function normalizeDialInput(raw: string | null | undefined): string | null;
+
+/** A scrubbed line is cut to this many characters. */
+declare const LOG_MAX_CHARS = 500;
+/** The forwarder's rate window ... */
+declare const LOG_WINDOW_MS = 10000;
+/** ... and how many lines it lets through per window. */
+declare const LOG_MAX_PER_WINDOW = 20;
+/** What replaces a secret or a personal value. */
+declare const REDACTED = "[redacted]";
+/** Keys whose values are secrets, whatever they hold. */
+declare const SENSITIVE_KEY: RegExp;
+/** A log line with every secret a dialer could hold taken out. Order
+ *  matters: the specific shapes first, the catch-all last. Never throws. */
+declare function scrubLogText(text: string): string;
+/** A phone number reduced to its last 4 digits: `•••• 0100`. */
+declare function maskPhone(raw: string): string;
+/** Every phone-number-shaped run in a line masked to its last 4 digits. Never throws. */
+declare function maskPhoneNumbers(text: string): string;
+/** Secrets out, then phone numbers masked: what every SDK log string goes through. */
+declare function scrubText(text: string): string;
+/** A logger's arguments as one line: strings as they are, errors as
+ *  "Name: message", anything else as depth-limited JSON. Never throws. */
+declare function formatLogArgs(args: readonly unknown[]): string;
+/** Forwards log calls, scrubbed and rate limited. */
+type LogForwarder = {
+    forward: (level: LogLevel, args: readonly unknown[]) => void;
+};
+/** Turns log calls into ibubbl:log messages, rate limited. schedule (the
+ *  owner's timer, cleared with it) sends the "dropped" line at the end of a
+ *  window that dropped any; without it, that line goes out with the next
+ *  line after the window. `scrub` defaults to the secret scrub; the SDK
+ *  passes scrubText (secrets + phone numbers). */
+declare function createLogForwarder({ post, now, schedule, scrub, }: {
+    post: (message: DialerLogMessage) => void;
+    now: () => number;
+    schedule?: (fn: () => void, ms: number) => void;
+    scrub?: (text: string) => string;
+}): LogForwarder;
+type LogMethod = (...args: unknown[]) => void;
+/** The part of a loglevel logger this uses. */
+type LoglevelLike = {
+    methodFactory: (methodName: string, level: unknown, loggerName: unknown) => LogMethod;
+    rebuild?: () => void;
+};
+/** Wraps the logger's warn and error so each line also goes to forward,
+ *  after the original console call. Re-installing only swaps the target.
+ *  Rebuilds with loglevel's rebuild(): never setLevel(), which would write
+ *  the level to the page's storage. true when installed and active. Never
+ *  throws. */
+declare function installLoglevelForwarding(logger: unknown, forward: LogForwarder['forward']): boolean;
+
+/** The voice service repeats some device errors on every reconnect attempt
+ *  while the network is down: at most one error per (code, source, call_ref)
+ *  in this window. Token attempts are exempt: they are already 5–60 s apart
+ *  and each one carries its own retry_in_s. */
+declare const ERROR_THROTTLE_MS = 10000;
+/** What the throttle needs to know about an error. */
+type ThrottledError = {
+    code: string;
+    source: ErrorSource;
+    call_ref?: string | undefined;
+};
+/** Decides whether an error goes out now. */
+type ErrorThrottle = {
+    allow(message: ThrottledError, nowMs: number): boolean;
+};
+/** An error throttle with its own memory (keeps at most ~100 keys). */
+declare function createErrorThrottle(windowMs?: number): ErrorThrottle;
+
+/** c_ + 16 hex characters, random per call. */
+declare function newCallRef(random?: () => number): string;
+/** A voice-service call as far as the tracker goes. */
+type CallLike = {
+    on(event: string, listener: (...args: unknown[]) => void): unknown;
+};
+/** What the tracker is told about a call when it begins. */
+type CallInfo = {
+    direction: CallDirection;
+    number: string;
+    callId: string | null;
+};
+/** The tracker's injected dependencies. */
+type CallTrackerDeps = {
+    post: (message: Protocol2Message) => void;
+    now: () => number;
+    newRef?: () => string;
+    /** Runs fn after the current synchronous work (queueMicrotask). */
+    defer?: (fn: () => void) => void;
+};
+/** Tracks calls and posts their protocol-2 messages. */
+type CallTracker = {
+    /** A call to report: an inbound ring (first state ringing) or a placed
+     *  outbound call (first state connecting). Returns its call_ref; a second
+     *  begin for the same call returns the same one and posts nothing. */
+    begin(call: object & CallLike, info: CallInfo): string;
+    /** The call's call_ref / call_id, while it is tracked. */
+    ids(call: object): {
+        callRef: string;
+        callId: string | null;
+    } | null;
+    markDeclined(call: object): void;
+    markHangup(call: object): void;
+    hasOpened(call: object): boolean;
+    /** The call ended (the end paths call this after posting their own
+     *  messages). The closed message goes out in a microtask, so an error
+     *  emitted right after the end is still counted; only once. forced: the
+     *  dialer closes a call the voice service closed silently. elsewhere: what
+     *  the backend said about an inbound ring (only the first end counts). */
+    end(call: object, forced?: DialerErrorCode, elsewhere?: RingOutcome): void;
+    /** Calls begun and not yet ending (for a silent-close sweep). */
+    pending(): object[];
+};
+/** A call tracker posting through `post`. */
+declare function createCallTracker({ post, now, newRef, defer }: CallTrackerDeps): CallTracker;
+
+/** One line the session may call from. */
+type DialerLine = {
+    id: string;
+    number: string;
+};
+/** The body your server sends to POST /v1/dialer/tokens (API key auth). */
+type MintTokenRequest = {
+    /** 1–20 line ids the session may use. */
+    line_ids: string[];
+    /** One of line_ids; the line calls use when nothing else decides. */
+    default_line_id?: string;
+    /** Your user's id: an opaque label, not an email. */
+    external_user_id: string;
+    /** 1–10 origins the browser may call from. */
+    allowed_origins: string[];
+    /** Ring this session for inbound calls (default true). */
+    inbound?: boolean;
+    /** Reuse a session: only when customer, key, user, lines and origins all match (else 409 session_mismatch). */
+    session_id?: string;
+    /** Session lifetime, 300–86400 s (default 8 h). */
+    ttl_seconds?: number;
+    play_incoming_ringtone?: boolean;
+    debug_log?: boolean;
+};
+/** What POST /v1/dialer/tokens returns; also what a tokenProvider resolves to. */
+type MintTokenResponse = {
+    /** The dialer credential (`t_<id>.<secret>`), valid 15 minutes. */
+    token: string;
+    session_id: string;
+    /** When `token` expires (ISO 8601). */
+    expires_at: string;
+    lines: DialerLine[];
+    default_line_id: string;
+    inbound: boolean;
+    /** Calls one token may place; the SDK fetches a new token before the next. */
+    max_calls_per_token: number;
+    allowance: CallAllowance | null;
+};
+/** Why the SDK asks for a token. */
+type TokenRequestReason = 'start' | 'refresh' | 'call_limit' | 'restart' | 'reconnect';
+/** Whether a value has the shape of a MintTokenResponse (the browser checks
+ *  what the app's server handed it). */
+declare function isMintTokenResponse(value: unknown): value is MintTokenResponse;
+
+export { ANSWERED_RETRY_MS, CALL_DETAILS_RETRY_MS, CALL_SIGNALING_HOLD_MS, CLOSE_REASONS, DIALER_ERRORS, END_RETRY_DELAYS_MS, ERROR_THROTTLE_MS, JITTER_RATIO, LOG_MAX_CHARS, LOG_MAX_PER_WINDOW, LOG_WINDOW_MS, PROTOCOL_VERSION, RATE_LIMIT_WAIT_MS, REDACTED, REREGISTER_DELAY_MS, RING_OUTCOME_DEADLINE_MS, RING_OUTCOME_RETRY_MS, SENSITIVE_KEY, SLOW_LANE_MS, TOKEN_REFRESH_LEAD_MS, TOKEN_RETRY_DELAYS_MS, afterCallError, allowanceMessage, allowanceSummary, callLimitRetryMs, closeReason, connectionMessage, createCallTracker, createErrorThrottle, createLogForwarder, createTokenRenewal, deviceConnectionState, errorForApi, errorForTwilio, errorInfo, errorMessage, formatLogArgs, helloMessage, installLoglevelForwarding, isCallOutcomeCode, isDialerErrorCode, isMintTokenResponse, isoAt, jittered, maskPhone, maskPhoneNumbers, microphoneDetail, microphoneMessage, newCallRef, normalizeDialInput, readAllowance, readDialRequest, refreshTokenWithRetry, scheduledDelay, scrubLogText, scrubText, warningName };
+export type { AllowanceCounter, AllowanceLine, AllowanceLineState, CallAllowance, CallDirection, CallInfo, CallLike, CallState, CallStateMessage, CallTracker, CallTrackerDeps, CloseFacts, CloseReason, DeviceConnectionState, DialerAllowanceMessage, DialerErrorCode, DialerErrorInfo, DialerErrorMessage, DialerLine, DialerLogMessage, ErrorExtras, ErrorSource, ErrorThrottle, LogForwarder, LogLevel, LoglevelLike, MicrophoneDetail, MintTokenRequest, MintTokenResponse, NetworkState, Protocol2Message, RingOutcome, ThrottledError, TokenHealth, TokenRefreshDeps, TokenRenewal, TokenRenewalDeps, TokenRequestReason };

@@ -1,3 +1,272 @@
-// Twilio adapter: twilio-call. The only code that imports @twilio/voice-sdk.
-// Placeholder (P0 scaffold): filled in by a later phase of the plan (§6A).
-export {}
+// A Twilio Call as an iBubbl VoiceCallHandle. Twilio's events are passed on
+// one for one (duplicates included: the call state machine absorbs them),
+// with two translations:
+//   - a HANGUP that carries an error emits 'error' and then 'disconnect' in
+//     the same task (call.js _onHangup). On an unanswered outbound call a
+//     busy / no-answer / generic hangup code there is a close reason, not an
+//     error: the disconnect says cause busy / no_answer. Any other error in
+//     that order becomes the disconnect's cause 'failed' with its code.
+//   - an error NOT followed by a disconnect in the same task is reported once
+//     the emit is over, with `closed` = whether Twilio closed the call
+//     (afterCallError: 'end' vs give-up vs an answered call that goes on).
+// Twilio codes become protocol codes here; nothing Twilio leaves this file.
+
+import { isCallOutcomeCode, warningName } from '@ibubbl/dialer-protocol'
+import type { DialerErrorCode } from '@ibubbl/dialer-protocol'
+import type { DisconnectCause, TransportCallEvent, TransportCallStatus, VoiceCallHandle } from '../voice-transport.js'
+import { mapTwilioError } from './twilio-errors.js'
+import { releaseSilentlyClosedCall } from './twilio-internals.js'
+
+type Listener = (...args: unknown[]) => void
+
+/** The slice of a Twilio Call the adapter uses (the real SDK's Call fits it). */
+export type TwilioCallLike = {
+  on(event: string, listener: Listener): unknown
+  removeListener(event: string, listener: Listener): unknown
+  accept(): void
+  ignore(): void
+  disconnect(): void
+  mute(shouldMute?: boolean): void
+  sendDigits(digits: string): void
+  status(): string
+  readonly parameters?: Readonly<Record<string, string | undefined>> | null
+  readonly customParameters?: { get(key: string): string | undefined } | null
+}
+
+/** The slice of a Twilio AudioHelper the adapter uses. */
+export type TwilioAudioHelperLike = {
+  incoming(enable?: boolean): boolean
+  readonly isOutputSelectionSupported: boolean
+  setInputDevice(deviceId: string): Promise<void>
+  readonly inputDevice?: { deviceId: string } | null
+  readonly speakerDevices: { set(deviceIdOrIds: string | string[]): Promise<void>; get(): Set<{ deviceId: string }> }
+}
+
+/** The slice of a Twilio Device the adapter uses. */
+export type TwilioDeviceLike = {
+  on(event: string, listener: Listener): unknown
+  removeListener(event: string, listener: Listener): unknown
+  register(): Promise<void>
+  updateToken(token: string): void
+  connect(options: { params: Record<string, string> }): Promise<TwilioCallLike>
+  destroy(): void
+  readonly state: string
+  readonly audio: TwilioAudioHelperLike | null
+}
+
+/** The slice of the SDK module the adapter uses. */
+export type TwilioSdkLike = {
+  Device: (new (token: string, options: Record<string, unknown>) => TwilioDeviceLike) & { readonly audioContext?: AudioContextLike | undefined; readonly version?: string }
+  Logger?: unknown
+}
+
+/** The slice of an AudioContext the routing uses. */
+export type AudioContextLike = {
+  readonly state: string
+  resume(): Promise<void>
+  addEventListener(type: 'statechange', listener: () => void): void
+  removeEventListener(type: 'statechange', listener: () => void): void
+}
+
+const STATUS: Readonly<Record<string, TransportCallStatus>> = {
+  pending: 'pending', connecting: 'connecting', ringing: 'ringing', open: 'open', reconnecting: 'reconnecting', closed: 'closed',
+}
+
+/** The backend's calls.id (its <Parameter name="callId">), or null. Never throws. */
+export function readCallId(call: TwilioCallLike): string | null {
+  try {
+    const v = call.customParameters?.get('callId')
+    return typeof v === 'string' && v ? v : null
+  } catch {
+    return null
+  }
+}
+
+const codeOf = (err: unknown): number | null => {
+  const c = (err as { code?: unknown } | null)?.code
+  return typeof c === 'number' ? c : null
+}
+
+/** One Twilio call behind the VoiceCallHandle interface. */
+export class TwilioCallHandle implements VoiceCallHandle {
+  readonly direction: 'inbound' | 'outbound'
+  readonly remoteNumber: string
+  readonly callId: string | null
+  #call: TwilioCallLike | null = null
+  readonly #listeners = new Set<(event: TransportCallEvent) => void>()
+  readonly #detach: (() => void)[] = []
+  #opened = false
+  #ended = false
+  #pendingError: { code: number | null } | null = null
+  #wantDisconnect = false
+  #audioSeen = false
+
+  constructor(direction: 'inbound' | 'outbound', remoteNumber: string, callId: string | null) {
+    this.direction = direction
+    this.remoteNumber = remoteNumber
+    this.callId = callId
+  }
+
+  /** An inbound Twilio call. */
+  static incoming(call: TwilioCallLike): TwilioCallHandle {
+    const callId = readCallId(call)
+    const from = call.parameters?.['From'] ?? ''
+    const handle = new TwilioCallHandle('inbound', from, callId)
+    handle.#attach(call)
+    return handle
+  }
+
+  /** An outbound call that Twilio is still creating. */
+  static outgoing(pending: Promise<TwilioCallLike>, to: string): TwilioCallHandle {
+    const handle = new TwilioCallHandle('outbound', to, null)
+    pending.then((call) => {
+      handle.#attach(call)
+      if (handle.#wantDisconnect) call.disconnect()
+    }, (err: unknown) => {
+      handle.#ended = true
+      handle.#emit({ type: 'error', code: mapTwilioError(codeOf(err)), closed: true })
+    })
+    return handle
+  }
+
+  #emit(event: TransportCallEvent) {
+    for (const l of [...this.#listeners]) {
+      try {
+        l(event)
+      } catch {
+        // never throw inside Twilio's emit
+      }
+    }
+  }
+
+  #attach(call: TwilioCallLike) {
+    this.#call = call
+    const on = (event: string, fn: Listener) => {
+      call.on(event, fn)
+      this.#detach.push(() => call.removeListener(event, fn))
+    }
+    on('ringing', (early) => this.#emit({ type: 'ringing', earlyMedia: early === true }))
+    on('accept', () => {
+      this.#opened = true
+      this.#emit({ type: 'accepted' })
+    })
+    on('reconnecting', () => this.#emit({ type: 'reconnecting' }))
+    on('reconnected', () => this.#emit({ type: 'reconnected' }))
+    on('cancel', () => this.#emit({ type: 'cancelled' }))
+    on('reject', () => this.#emit({ type: 'rejected' }))
+    on('transportClose', () => this.#emit({ type: 'transportClosed' }))
+    on('mute', (muted) => this.#emit({ type: 'muted', muted: muted === true }))
+    on('warning', (name) => {
+      const n = warningName(name)
+      if (n) this.#emit({ type: 'warning', name: n })
+    })
+    on('warning-cleared', (name) => {
+      const n = warningName(name)
+      if (n) this.#emit({ type: 'warningCleared', name: n })
+    })
+    on('sample', (sample) => {
+      if (this.#audioSeen) return
+      const received = (sample as { totals?: { packetsReceived?: unknown } } | null)?.totals?.packetsReceived
+      if (typeof received === 'number' && received > 0) {
+        this.#audioSeen = true
+        this.#emit({ type: 'audioArrived' })
+      }
+    })
+    on('error', (err) => {
+      const pending = { code: codeOf(err) }
+      this.#pendingError = pending
+      queueMicrotask(() => {
+        if (this.#pendingError !== pending) return
+        this.#pendingError = null
+        if (this.#ended) return
+        this.#emit({ type: 'error', code: mapTwilioError(pending.code), closed: this.status() === 'closed' })
+      })
+    })
+    on('disconnect', () => {
+      this.#ended = true
+      const pending = this.#pendingError
+      this.#pendingError = null
+      let cause: DisconnectCause = 'remote'
+      let code: DialerErrorCode | undefined
+      if (pending) {
+        if (isCallOutcomeCode(pending.code, this.direction, this.#opened)) {
+          cause = pending.code === 31486 ? 'busy' : 'no_answer'
+        } else {
+          cause = 'failed'
+          code = mapTwilioError(pending.code)
+        }
+      }
+      this.#emit(code ? { type: 'disconnected', cause, code } : { type: 'disconnected', cause })
+    })
+  }
+
+  status(): TransportCallStatus {
+    try {
+      return STATUS[this.#call?.status() ?? (this.#ended ? 'closed' : 'connecting')] ?? 'closed'
+    } catch {
+      return 'closed'
+    }
+  }
+
+  accept(): void {
+    try {
+      this.#call?.accept()
+    } catch {
+      // Twilio refused: its 'error' event says why
+    }
+  }
+
+  ignore(): void {
+    try {
+      this.#call?.ignore()
+    } catch {
+      // not pending any more: nothing to ignore
+    }
+  }
+
+  disconnect(): void {
+    if (!this.#call) {
+      this.#wantDisconnect = true
+      return
+    }
+    try {
+      this.#call.disconnect()
+    } catch {
+      // already closed
+    }
+  }
+
+  mute(muted: boolean): void {
+    try {
+      this.#call?.mute(muted)
+    } catch {
+      // not open
+    }
+  }
+
+  sendDigits(digits: string): void {
+    try {
+      this.#call?.sendDigits(digits)
+    } catch {
+      // not open
+    }
+  }
+
+  releaseMedia(): void {
+    releaseSilentlyClosedCall(this.#call)
+    for (const off of this.#detach.splice(0)) {
+      try {
+        off()
+      } catch {
+        // gone
+      }
+    }
+  }
+
+  on(listener: (event: TransportCallEvent) => void): () => void {
+    this.#listeners.add(listener)
+    return () => {
+      this.#listeners.delete(listener)
+    }
+  }
+}

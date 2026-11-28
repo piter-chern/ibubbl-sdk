@@ -1,3 +1,189 @@
-// iBubbl backend client: calls-api.
-// Placeholder (P0 scaffold): filled in by a later phase of the plan (§6A).
-export {}
+// The call routes of /embed/dialer/* with their retry rules from
+// timeouts.ts: prepare, lines/for, call details, live calls, answered,
+// the #457 ring outcome, and ending a call on the voice service (#466/#476).
+
+import { jittered, scheduledDelay } from '@ibubbl/dialer-protocol'
+import type { Log } from '../log/logger.js'
+import { registeredTimer } from '../platform/disposables.js'
+import type { DisposalRegistry } from '../platform/disposables.js'
+import type { Scheduler } from '../platform/ports.js'
+import type { Http } from './http.js'
+import { TIMEOUTS } from './timeouts.js'
+import { BackendError } from './types.js'
+import type {
+  CallDetailsResponse, EndTarget, LinesForResponse, LiveCallsResponse, OutcomeResponse, PrepareRequest, PrepareResponse,
+} from './types.js'
+
+/** A /calls/end run still waiting to retry (pagehide beacons it, `online` runs it now). */
+export type PendingEnd = { readonly target: EndTarget; runNow(): void }
+
+/** The call routes. */
+export type CallsApi = {
+  prepare(request: PrepareRequest): Promise<PrepareResponse>
+  linesFor(to: string): Promise<LinesForResponse>
+  /** One retry after 1 s; null when both fail. */
+  callDetails(target: { callId: string } | { attemptId: string }, scope: string): Promise<CallDetailsResponse | null>
+  live(): Promise<LiveCallsResponse>
+  /** Fire and forget; one retry after 3 s on a transient failure. */
+  answered(callId: string, scope: string): void
+  /** Attempt 1 now, attempt 2 after 1 s, 'unknown' after 3 s. */
+  outcome(callId: string, scope: string): Promise<OutcomeResponse['outcome']>
+  /** Ends a call on the voice service with keepalive, retrying transient failures. */
+  end(target: EndTarget): void
+  /** One end request for a live call shown in liveCalls; refusals reject. */
+  endLive(callId: string): Promise<void>
+  /** End runs waiting for their next attempt. */
+  pendingEnds(): readonly PendingEnd[]
+}
+
+const isTransient = (err: unknown): boolean =>
+  err instanceof BackendError && (err.status === 0 || err.status >= 500)
+
+/** The call routes over `http`. */
+export function createCallsApi({ http, credential, scheduler, registry, random, log }: {
+  http: Http
+  credential: () => string | null
+  scheduler: Scheduler
+  registry: DisposalRegistry
+  random: () => number
+  log: Log
+}): CallsApi {
+  const cred = (): string => {
+    const c = credential()
+    if (!c) throw new BackendError('session_ended', 'This dialer session has ended.', { status: 401 })
+    return c
+  }
+  const timer = (scope: string, fn: () => void, ms: number) =>
+    registeredTimer(registry, (f, t) => scheduler.setTimeout(f, t), scope, fn, ms)
+  const sleep = (scope: string, ms: number) => new Promise<void>((resolve) => {
+    timer(scope, resolve, ms)
+  })
+  const pending = new Set<PendingEnd>()
+  let endSeq = 0
+
+  return {
+    prepare: (request) => http.request<PrepareResponse>('prepare', '/calls/prepare', { method: 'POST', body: request, credential: cred(), kind: 'call' }),
+
+    linesFor: (to) => http.request<LinesForResponse>('linesFor', '/lines/for', { method: 'POST', body: { to }, credential: cred(), kind: 'call' }),
+
+    async callDetails(target, scope) {
+      const path = 'callId' in target ? `/calls/${encodeURIComponent(target.callId)}` : `/calls/by-attempt/${encodeURIComponent(target.attemptId)}`
+      const rule = TIMEOUTS.callDetails.retry
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          return await http.request<CallDetailsResponse>('callDetails', path, { method: 'GET', credential: cred(), kind: 'call' })
+        } catch (err) {
+          if (attempt === 1 || rule.kind !== 'once' || !isTransient(err)) return null
+          await sleep(scope, jittered(rule.afterMs, random))
+        }
+      }
+      return null
+    },
+
+    live: () => http.request<LiveCallsResponse>('live', '/calls/live', { method: 'GET', credential: cred(), kind: 'call' }),
+
+    answered(callId, scope) {
+      const rule = TIMEOUTS.answered.retry
+      const send = (attempt: number): void => {
+        let c: string
+        try {
+          c = cred()
+        } catch {
+          return
+        }
+        void http.request('answered', `/calls/${encodeURIComponent(callId)}/answered`, { method: 'POST', body: {}, credential: c, kind: 'call' })
+          .catch((err: unknown) => {
+            if (attempt === 0 && rule.kind === 'once' && isTransient(err)) timer(scope, () => send(1), jittered(rule.afterMs, random))
+          })
+      }
+      send(0)
+    },
+
+    outcome(callId, scope) {
+      const rule = TIMEOUTS.outcome.retry
+      if (rule.kind !== 'deadline') return Promise.resolve('unknown')
+      return new Promise((resolve) => {
+        let settled = false
+        const done = (o: OutcomeResponse['outcome']) => {
+          if (settled) return
+          settled = true
+          cancelDeadline()
+          resolve(o)
+        }
+        const cancelDeadline = timer(scope, () => done('unknown'), rule.deadlineMs)
+        const ask = (attempt: number) => {
+          let c: string
+          try {
+            c = cred()
+          } catch {
+            done('unknown')
+            return
+          }
+          http.request<OutcomeResponse>('outcome', `/calls/${encodeURIComponent(callId)}/outcome?attempt=${attempt + 1}`, { method: 'GET', credential: c, kind: 'call' })
+            .then((res) => {
+              const o = res?.outcome
+              if (o === 'answered_elsewhere' || o === 'missed' || o === 'cancelled') done(o)
+              else next(attempt)
+            })
+            .catch(() => next(attempt))
+        }
+        const next = (attempt: number) => {
+          if (settled) return
+          const at = rule.attemptsAtMs[attempt + 1]
+          const prev = rule.attemptsAtMs[attempt] ?? 0
+          if (at === undefined) {
+            done('unknown')
+            return
+          }
+          timer(scope, () => ask(attempt + 1), Math.max(0, at - prev))
+        }
+        ask(0)
+      })
+    },
+
+    end(target) {
+      const rule = TIMEOUTS.end.retry
+      const scope = `end:${++endSeq}`
+      let attempt = 0
+      let entry: PendingEnd | null = null
+      let cancelWait: () => void = () => {}
+      const send = (): void => {
+        if (entry) pending.delete(entry)
+        entry = null
+        let c: string
+        try {
+          c = cred()
+        } catch {
+          return
+        }
+        void http.request('end', '/calls/end', { method: 'POST', body: target, credential: c, kind: 'call', keepalive: true })
+          .catch((err: unknown) => {
+            if (!isTransient(err) || rule.kind !== 'schedule') return
+            const wait = scheduledDelay(rule.delays, attempt, rule.tail)
+            attempt += 1
+            if (wait === null) {
+              log.warn('backend.failure', { call: 'end', gave_up: true })
+              return
+            }
+            const me: PendingEnd = {
+              target,
+              runNow: () => {
+                cancelWait()
+                send()
+              },
+            }
+            entry = me
+            pending.add(me)
+            cancelWait = timer(scope, send, jittered(wait, random))
+          })
+      }
+      send()
+    },
+
+    endLive: async (callId) => {
+      await http.request('end', '/calls/end', { method: 'POST', body: { call_id: callId }, credential: cred(), kind: 'call' })
+    },
+
+    pendingEnds: () => [...pending],
+  }
+}

@@ -32,7 +32,7 @@ module.exports = {
     forbid('no-circular', 'Import cycles make the layer order meaningless.', {}, { circular: true }),
     { ...forbid('no-orphans', 'A source module nothing imports is dead code (turned on after P1).',
       { orphan: true, pathNot: [TESTS, '\\.d\\.ts$', '(^|/)tsup\\.config\\.ts$', '(^|/)vitest[^/]*\\.ts$', '\\.(c|m)?js$', `${D}index\\.ts$`, '^packages/[^/]+/src/index\\.ts$', '^packages/dialer-server/src/browser-stub\\.ts$'] },
-      {}), severity: 'ignore' },
+      {}), severity: 'error' },
     forbid('twilio-sdk-only-in-adapter', '@twilio/voice-sdk is imported only by src/transport/twilio/**.',
       { pathNot: [TWILIO, TESTS] }, { path: TWILIO_SDK }),
     forbid('twilio-sdk-only-in-adapter-tests', 'Tests outside the adapter never load @twilio/voice-sdk either.',

@@ -1,0 +1,429 @@
+import { CallDirection, CallState, CloseReason, DialerErrorInfo, DialerLine, CallAllowance, DialerErrorCode, TokenRequestReason, MintTokenResponse } from '@ibubbl/dialer-protocol';
+export { CallAllowance, CallDirection, CallState, CloseReason, DialerErrorCode, DialerLine } from '@ibubbl/dialer-protocol';
+
+/** Log levels, most severe first. */
+type LogLevelName = 'error' | 'warn' | 'info' | 'debug';
+/** Every event name the SDK logs. A new log path adds its name here and a
+ *  case in the redaction test. */
+type LogEventName = 'dialer.state' | 'dialer.ignored_event' | 'dialer.warning' | 'dialer.error' | 'call.state' | 'call.ignored_event' | 'call.error' | 'backend.failure' | 'token.refresh' | 'token.session_mismatch' | 'transport.log' | 'transport.event' | 'media.device' | 'beacon.sent' | 'effect.failed' | 'listener.threw';
+/** One structured log entry. */
+type LogEntry = {
+    readonly event: LogEventName;
+    readonly fields: Readonly<Record<string, unknown>>;
+};
+/** The app's logger: one method per level, each taking a redacted entry. */
+type SdkLogger = {
+    error(entry: LogEntry): void;
+    warn(entry: LogEntry): void;
+    info(entry: LogEntry): void;
+    debug(entry: LogEntry): void;
+};
+
+/** An audio device. */
+type AudioDevice = {
+    readonly id: string;
+    readonly label: string;
+};
+/** The audio devices and which are selected. */
+type AudioDevices = {
+    readonly inputs: readonly AudioDevice[];
+    readonly outputs: readonly AudioDevice[];
+    readonly selectedInput: string | null;
+    readonly selectedOutput: string | null;
+    readonly outputSelectionSupported: boolean;
+};
+
+/** The dialer's states. */
+type DialerStatus = 'idle' | 'starting' | 'ready' | 'refreshing' | 'degraded' | 'stopped' | 'destroyed';
+
+/** One call, as the app sees it. */
+type CallSnapshot = {
+    /** The backend's calls.id (/v1/calls, call.* webhooks, the event feed); null until known. */
+    readonly id: string | null;
+    /** The SDK's own per-call id. */
+    readonly ref: string;
+    readonly direction: CallDirection;
+    /** The other party's number (E.164). */
+    readonly remoteNumber: string;
+    /** The contact's name, when the backend knows it (inbound: a moment after `incoming`). */
+    readonly contactName: string | null;
+    readonly lineId: string | null;
+    readonly lineNumber: string | null;
+    readonly state: CallState;
+    readonly closeReason: CloseReason | null;
+    readonly closeError: DialerErrorInfo | null;
+    readonly muted: boolean;
+    /** Always true for a call in this dialer: it is the owner. */
+    readonly ownedHere: boolean;
+    /** Warnings raised and not yet cleared. */
+    readonly warnings: readonly string[];
+};
+/** A live call of the same user, possibly in another tab. */
+type LiveCall = {
+    readonly id: string;
+    readonly direction: CallDirection;
+    readonly lineNumber: string | null;
+    /** False: it is on a call elsewhere; only its owner can end it. */
+    readonly ownedHere: boolean;
+};
+/** The dialer, as the app sees it. */
+type DialerSnapshot = {
+    readonly status: DialerStatus;
+    /** Calls can be placed and received. */
+    readonly isReady: boolean;
+    readonly sessionId: string | null;
+    readonly lines: readonly DialerLine[];
+    readonly defaultLineId: string | null;
+    readonly allowance: CallAllowance | null;
+    /** The browser lets the SDK play audio (AudioContext 'running'). */
+    readonly audioPlayable: boolean;
+    /** The one active call (placed, or answered here), if any. */
+    readonly activeCall: CallSnapshot | null;
+    /** Inbound calls ringing here. */
+    readonly incomingCalls: readonly CallSnapshot[];
+    readonly liveCalls: readonly LiveCall[];
+    readonly warnings: readonly string[];
+    /** Late or duplicate events the SDK ignored (debug counter). */
+    readonly ignoredEvents: number;
+    /** Why the dialer stopped, when it did. */
+    readonly error: DialerErrorInfo | null;
+};
+
+/** The "Calling from" preview of conversationLineFor(). */
+type LinePreview = {
+    readonly conversationLine: DialerLine | null;
+    readonly textingLine: DialerLine | null;
+    readonly defaultLine: DialerLine;
+    readonly usable: boolean;
+    readonly reason: string | null;
+};
+
+/** Any error from the SDK. */
+declare class DialerError extends Error {
+    /** The stable code, e.g. `invalid_state`, `line_not_allowed`, `call_limit_reached`. */
+    readonly code: DialerErrorCode;
+    /** Whether trying the same thing again later can work. */
+    readonly retryable: boolean;
+    /** The HTTP status of the backend refusal, when there was one. */
+    readonly status: number | undefined;
+    /** The backend's request id (X-Request-Id), for support. */
+    readonly requestId: string | undefined;
+    /** The backend's `detail` object, when it sent one. */
+    readonly detail: Readonly<Record<string, unknown>> | undefined;
+    /** A DialerError for `code`. */
+    constructor(code: DialerErrorCode, message: string, extras?: {
+        status?: number | null;
+        requestId?: string | null;
+        detail?: Readonly<Record<string, unknown>> | null;
+    });
+}
+/** A call over one of the account's calling limits. */
+declare class CallLimitReachedError extends DialerError {
+    /** Which limit (the backend's name for it), when known. */
+    readonly limit: string | null;
+    /** By how much it was exceeded, when known. */
+    readonly exceeded: number | null;
+    /** When the reported limit frees up (ISO 8601), when known. */
+    readonly retryAt: string | null;
+    /** Seconds until the reported limit frees up, when known. */
+    readonly retryInS: number | null;
+    /** The limits after the refusal, when the backend sent them. */
+    readonly allowance: CallAllowance | null;
+    /** From the backend's call_limit_reached refusal. */
+    constructor(message: string, detail: Readonly<Record<string, unknown>> | null, retryAfterMs: number | null, extras?: {
+        status?: number | null;
+        requestId?: string | null;
+    });
+}
+/** Too many requests; wait `retryAfterSeconds`. */
+declare class RateLimitedError extends DialerError {
+    /** Seconds to wait before trying again, when the backend said. */
+    readonly retryAfterSeconds: number | null;
+    /** From a 429 refusal. */
+    constructor(message: string, retryAfterMs: number | null, extras?: {
+        status?: number | null;
+        requestId?: string | null;
+        detail?: Readonly<Record<string, unknown>> | null;
+    });
+}
+/** The call is owned by another tab or user; only its owner can end it. */
+declare class CallOwnedElsewhereError extends DialerError {
+    /** From a call_owned_elsewhere refusal. */
+    constructor(message: string, extras?: {
+        status?: number | null;
+        requestId?: string | null;
+        detail?: Readonly<Record<string, unknown>> | null;
+    });
+}
+/** The browser refused to play the call's audio. Reserved: `accept()` never throws it (remote audio plays without a gesture). */
+declare class AudioBlockedError extends DialerError {
+    /** An audio_blocked error. */
+    constructor(message?: string);
+}
+
+/** How a call ended. */
+type CallClosedInfo = {
+    /** The one close reason. */
+    readonly reason: CloseReason;
+    /** For `failed`: why. */
+    readonly error: DialerError | null;
+    /** Seconds the call was answered, or null when it never was. */
+    readonly durationS: number | null;
+};
+/** Call events and their listener arguments. */
+type CallEvents = {
+    /** The public state changed. */
+    state: [state: CallState, previous: CallState | null];
+    /** The call was answered (ringing → open). */
+    accepted: [];
+    /** Media or signalling dropped; the call is recovering. */
+    reconnecting: [];
+    /** Recovered (reconnecting → open). */
+    reconnected: [];
+    /** The call is over: exactly once, with one reason. */
+    closed: [info: CallClosedInfo];
+    /** Mute changed. */
+    mute: [muted: boolean];
+    /** A quality or device warning started (e.g. `high-jitter`, `input_device_lost`, `no_audio`). */
+    warning: [warning: string];
+    /** A warning ended. */
+    warningCleared: [warning: string];
+    /** Something went wrong; an error alone never ends an answered call. */
+    error: [error: DialerError];
+};
+/** One call, inbound or outbound. Get it from `dialer.call()`, the `incoming` event or `dialer.activeCall`. */
+declare class Call {
+    #private;
+    /** The backend's calls.id (the same id as /v1/calls, call.* webhooks and the event feed); null until known. */
+    get id(): string | null;
+    /** inbound or outbound. */
+    get direction(): CallDirection;
+    /** The other party's number (E.164). */
+    get remoteNumber(): string;
+    /** The contact's name when iBubbl knows it (inbound: filled a moment after `incoming`). */
+    get contactName(): string | null;
+    /** The iBubbl line the call is on (inbound: filled a moment after `incoming`). */
+    get lineId(): string | null;
+    /** The line's number. */
+    get lineNumber(): string | null;
+    /** connecting, ringing, open, reconnecting or closed. */
+    get state(): CallState;
+    /** Why it closed (null until closed). */
+    get closeReason(): CloseReason | null;
+    /** True: this dialer owns the call (see `dialer.liveCalls` for calls elsewhere). */
+    get ownedHere(): boolean;
+    /** Whether the microphone is muted. */
+    get muted(): boolean;
+    /** Warnings raised and not yet cleared. */
+    get warnings(): readonly string[];
+    /** This call's snapshot (the same object until something changes). */
+    getSnapshot(): CallSnapshot;
+    /**
+     * Answers an incoming call. Audio plays without a click (remote audio is
+     * allowed once the microphone is captured), so this never throws
+     * AudioBlockedError.
+     *
+     * @example
+     * dialer.on('incoming', (call) => {
+     *   answerButton.onclick = () => call.accept()
+     * })
+     */
+    accept(): void;
+    /** Stops an incoming call ringing here only; it keeps ringing everywhere else. */
+    ignore(): void;
+    /**
+     * Hangs up (or, while ringing in, declines here). Safe to call twice: the
+     * second call does nothing.
+     *
+     * @example
+     * hangUpButton.onclick = () => call.hangup()
+     * call.on('closed', ({ reason }) => console.log('ended:', reason))
+     */
+    hangup(): void;
+    /**
+     * Mutes (true, the default) or unmutes the microphone. Only while the call is open.
+     *
+     * @example
+     * muteButton.onclick = () => call.mute(!call.muted)
+     * call.on('mute', (muted) => { muteButton.textContent = muted ? 'Unmute' : 'Mute' })
+     */
+    mute(muted?: boolean): void;
+    /** Sends DTMF digits (0-9, *, #, w for a pause). Only while the call is open. */
+    sendDigits(digits: string): void;
+    /** Adds a listener; returns a function that removes it. */
+    on<K extends keyof CallEvents>(event: K, listener: (...args: CallEvents[K]) => void): () => void;
+    /** Adds a listener that runs once. */
+    once<K extends keyof CallEvents>(event: K, listener: (...args: CallEvents[K]) => void): () => void;
+    /** Removes a listener. */
+    off<K extends keyof CallEvents>(event: K, listener: (...args: CallEvents[K]) => void): void;
+}
+
+/** What your tokenProvider is called with. */
+type TokenRequest = {
+    /** The session to reuse (pass it to your server; null on a fresh start). */
+    readonly sessionId: string | null;
+    /** Why a token is needed. */
+    readonly reason: TokenRequestReason;
+};
+/** Your server's answer: what POST /v1/dialer/tokens returned, unchanged. */
+type TokenResponse = MintTokenResponse;
+/** A logger for the SDK's structured, redacted entries. */
+type DialerLogger = SdkLogger;
+/** One log entry: a fixed event name and redacted fields. */
+type DialerLogEntry = LogEntry;
+/** A log level. */
+type DialerLogLevel = LogLevelName;
+/** Options for `new Dialer()`. */
+type DialerOptions = {
+    /** Gets a dialer token from your server (which mints it with your API key). Required. */
+    readonly tokenProvider: (request: TokenRequest) => Promise<TokenResponse>;
+    /** Play the ringtone for incoming calls (default true). */
+    readonly playIncomingRingtone?: boolean;
+    /** Forward the voice engine's warn/error lines (scrubbed) to your logger (default false). */
+    readonly debugLog?: boolean;
+    /** Your logger (default: the console). Entries are already redacted. */
+    readonly logger?: DialerLogger;
+    /** The lowest level logged (default 'warn'). */
+    readonly logLevel?: DialerLogLevel;
+    /** Where the session id is kept between page loads: 'session' (sessionStorage, default) or 'none'. */
+    readonly storage?: 'session' | 'none';
+    /** A "leave page?" prompt while a call rings (default true): leaving sends the caller to voicemail for everyone. */
+    readonly protectRinging?: boolean;
+    /** A "leave page?" prompt during an answered call (default true). */
+    readonly closeProtection?: boolean;
+    /** The iBubbl API (default https://api.ibubbl.com). */
+    readonly apiBaseUrl?: string;
+};
+
+/** Dialer events and their listener arguments. */
+type DialerEvents = {
+    /** Calls can be placed and received. */
+    ready: [];
+    /** An inbound call rings here. */
+    incoming: [call: Call];
+    /** The calling limits changed. */
+    allowance: [allowance: CallAllowance];
+    /** A calling limit is reached (calls are refused until it frees up). */
+    limitReached: [info: {
+        readonly allowance: CallAllowance | null;
+        readonly error: DialerError | null;
+    }];
+    /** Whether the browser lets the SDK play audio changed (or was first read). */
+    audio: [info: {
+        readonly playable: boolean;
+    }];
+    /** The same user's live calls changed. */
+    liveCalls: [calls: readonly LiveCall[]];
+    /** A dialer warning started: `registration_lost`, `offline`, `audio_blocked`, `session_mismatch`, `input_device_lost`, `output_device_lost`. */
+    warning: [warning: string];
+    /** A dialer warning ended. */
+    warningCleared: [warning: string];
+    /** A token refresh failed; the SDK retries by itself. */
+    tokenRefreshFailed: [info: {
+        readonly error: DialerError;
+        readonly retryInMs: number | null;
+    }];
+    /** Something went wrong (a fatal one also moves the dialer to `stopped`). */
+    error: [error: DialerError];
+    /** destroy() finished. */
+    destroyed: [];
+};
+/** Options for `dialer.call()`. */
+type CallOptions = {
+    /** The line to call from; when left out, the conversation's line (or your default line). */
+    readonly lineId?: string;
+    /** Retrying with the same key never places a second call. Generated when left out. */
+    readonly idempotencyKey?: string;
+};
+/** The "Calling from" preview for a number. */
+type ConversationLine = LinePreview;
+/**
+ * Makes and takes calls on your iBubbl lines.
+ *
+ * One active call at a time per Dialer. Create it once per page; call
+ * `start()` from a click.
+ */
+declare class Dialer {
+    #private;
+    /** A dialer; nothing connects until `start()`. */
+    constructor(options: DialerOptions);
+    /**
+     * Starts the dialer: asks for the microphone, unlocks audio, fetches a
+     * token through your tokenProvider and registers for incoming calls.
+     * Call it from a click (the browser only allows audio after one).
+     * Resolves when the dialer is ready.
+     *
+     * @example
+     * startButton.onclick = async () => {
+     *   await dialer.start()
+     * }
+     */
+    start(): Promise<void>;
+    /**
+     * Places a call. Resolves with the Call once iBubbl prepared it (state
+     * `connecting`); rejects with a DialerError (`line_not_allowed`,
+     * `number_suppressed`, CallLimitReachedError, …) when it refused.
+     *
+     * @example
+     * const call = await dialer.call('+13475550100', { lineId: line.id })
+     * call.on('accepted', () => console.log('answered'))
+     */
+    call(to: string, options?: CallOptions): Promise<Call>;
+    /** The lines this session may call from. */
+    get lines(): readonly DialerLine[];
+    /** Which line a call to `to` would use, and why (writes nothing). Show it as "Calling from". */
+    conversationLineFor(to: string): Promise<ConversationLine>;
+    /**
+     * Lets the browser play the ringtone. Call it from a click when
+     * `audioPlayable` is false (the `audio_blocked` warning says so).
+     * Resolves with the new `audioPlayable`.
+     *
+     * @example
+     * dialer.on('warning', (w) => {
+     *   if (w === 'audio_blocked') enableSoundButton.hidden = false
+     * })
+     * enableSoundButton.onclick = () => dialer.enableAudio()
+     */
+    enableAudio(): Promise<boolean>;
+    /** The active call (placed, or answered here), if any. */
+    get activeCall(): Call | null;
+    /** Inbound calls ringing here. */
+    get incomingCalls(): readonly Call[];
+    /** The dialer's state. */
+    get status(): DialerStatus;
+    /** Calls can be placed and received. */
+    get isReady(): boolean;
+    /** The calling limits, when known. */
+    get allowance(): CallAllowance | null;
+    /** The browser lets the SDK play audio (the ringtone is audible). */
+    get audioPlayable(): boolean;
+    /** The dialer session id (pass it to your tokenProvider's server). */
+    get sessionId(): string | null;
+    /** The same user's live calls, here and elsewhere. */
+    get liveCalls(): readonly LiveCall[];
+    /** Ends a live call by id; CallOwnedElsewhereError when another tab or user owns it. */
+    endLiveCall(callId: string): Promise<void>;
+    /** The microphones and speakers, and which are selected. */
+    devices(): Promise<AudioDevices>;
+    /** Uses this microphone (a deviceId from devices(), or 'default'). */
+    setInputDevice(deviceId: string): Promise<void>;
+    /** Plays calls on this speaker (not every browser can: see devices().outputSelectionSupported). */
+    setOutputDevice(deviceId: string): Promise<void>;
+    /** The whole state in one object: the same object until something changes (safe for useSyncExternalStore). */
+    getSnapshot(): DialerSnapshot;
+    /** Calls `listener` after every snapshot change; returns the unsubscribe function. */
+    subscribe(listener: () => void): () => void;
+    /** After a `registration_lost` warning: registers again. */
+    reconnect(): Promise<void>;
+    /** Ends every call, releases the token and the microphone, removes every listener. */
+    destroy(): Promise<void>;
+    /** Adds a listener; returns a function that removes it. */
+    on<K extends keyof DialerEvents>(event: K, listener: (...args: DialerEvents[K]) => void): () => void;
+    /** Adds a listener that runs once. */
+    once<K extends keyof DialerEvents>(event: K, listener: (...args: DialerEvents[K]) => void): () => void;
+    /** Removes a listener. */
+    off<K extends keyof DialerEvents>(event: K, listener: (...args: DialerEvents[K]) => void): void;
+}
+
+export { AudioBlockedError, Call, CallLimitReachedError, CallOwnedElsewhereError, Dialer, DialerError, RateLimitedError };
+export type { AudioDevice, AudioDevices, CallClosedInfo, CallEvents, CallOptions, CallSnapshot, ConversationLine, DialerEvents, DialerLogEntry, DialerLogLevel, DialerLogger, DialerOptions, DialerSnapshot, DialerStatus, LinePreview, LiveCall, TokenRequest, TokenResponse };

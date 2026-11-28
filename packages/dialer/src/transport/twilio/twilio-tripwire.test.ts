@@ -1,0 +1,79 @@
+// Tripwires: the adapter relies on the pinned @twilio/voice-sdk 2.18.3 —
+// its version, its private internals (#479), its pagehide handling (#473),
+// its 30 s hold cap (#475) and its error codes. Any SDK bump turns these red
+// until someone re-checks every use.
+
+import { existsSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
+import { describe, expect, test } from 'vitest'
+import { TWILIO_ERROR_TABLE } from './twilio-errors.js'
+import { PINNED_TWILIO_VOICE_SDK } from './twilio-internals.js'
+
+const require = createRequire(import.meta.url)
+// The package's exports map hides package.json: walk up from its main entry.
+let root = dirname(require.resolve('@twilio/voice-sdk'))
+while (!existsSync(join(root, 'package.json')) || !root.endsWith('voice-sdk')) root = dirname(root)
+const sdk = (p: string) => readFileSync(join(root, p), 'utf8')
+
+describe('tripwire: @twilio/voice-sdk', () => {
+  test('is exactly 2.18.3, pinned exact in package.json', () => {
+    expect(JSON.parse(sdk('package.json')).version).toBe(PINNED_TWILIO_VOICE_SDK)
+    const own = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')) as { dependencies: Record<string, string> }
+    expect(own.dependencies['@twilio/voice-sdk']).toBe('2.18.3')
+  })
+
+  test('#479: still leaves a silently closed call\'s media open (the release is still needed)', () => {
+    const callJs = sdk('esm/twilio/call.js')
+    const start = callJs.indexOf('this._onTransportClose = () => {')
+    expect(start, '_onTransportClose moved').toBeGreaterThan(-1)
+    const body = callJs.slice(start, callJs.indexOf('};', start))
+    expect(body).toContain('this._status = Call.State.Closed;')
+    expect(body).not.toContain('_mediaHandler.close()')
+    expect(callJs).toContain('this._mediaReconnectBackoff = new Backoff(')
+    expect(callJs).toContain("this._mediaReconnectBackoff.on('ready', () => this._mediaHandler.iceRestart());")
+    const pc = sdk('esm/twilio/rtc/peerconnection.js')
+    const close = pc.slice(pc.indexOf('PeerConnection.prototype.close = function'), pc.indexOf('PeerConnection.prototype.reject'))
+    expect(/this\.status = 'closed';\s*this\.onclose\(\);/.test(close)).toBe(true)
+  })
+
+  test('#473: the Device adds its own pagehide → destroy() in its constructor, and destroy() rejects ringing calls', () => {
+    const deviceJs = sdk('esm/twilio/device.js')
+    expect(deviceJs).toContain("window.addEventListener('pagehide', this._boundDestroy);")
+    const destroy = deviceJs.slice(deviceJs.indexOf('    destroy() {'), deviceJs.indexOf('    disconnectAll() {'))
+    expect(destroy).toContain('call.reject()')
+  })
+
+  test('L2/L9: ignore() closes the call locally and sends nothing to Twilio', () => {
+    const callJs = sdk('esm/twilio/call.js')
+    const start = callJs.indexOf('    ignore() {')
+    const body = callJs.slice(start, callJs.indexOf('\n    }\n', start))
+    expect(body).toContain('this._status = Call.State.Closed;')
+    expect(body).not.toMatch(/_pstream|hangup|reject\(/)
+  })
+
+  test('#475: the SDK caps the signalling hold at 30 s, our hold fits', () => {
+    const pstream = sdk('esm/twilio/pstream.js')
+    const cap = Number(/const MAX_RECONNECT_TIMEOUT_ALLOWED = (\d+);/.exec(pstream)?.[1])
+    expect(cap).toBe(30)
+  })
+
+  test('bfcache: 2.18.3 has no pageshow / persisted handling (the engine restarts the Device itself)', () => {
+    const deviceJs = sdk('esm/twilio/device.js')
+    expect(deviceJs).not.toContain('pageshow')
+    expect(deviceJs).not.toContain('persisted')
+  })
+
+  test('the ringtone plays through Device.audioContext and the SDK never resumes it (lab L6)', () => {
+    const all = ['esm/twilio/device.js', 'esm/twilio/sound.js', 'esm/twilio/audiohelper.js'].map(sdk).join('\n')
+    expect(all).not.toMatch(/\.resume\(\)/)
+  })
+
+  test('every Twilio code in the error table is defined in the installed SDK; 31208 and 53002 are not', () => {
+    const generated = sdk('esm/twilio/errors/generated.js')
+    const defined = new Set([...generated.matchAll(/this\.code = (\d+);/g)].map((m) => Number(m[1])))
+    for (const row of TWILIO_ERROR_TABLE) for (const c of row.codes) expect(defined.has(c), String(c)).toBe(true)
+    expect(defined.has(31208)).toBe(false)
+    expect(defined.has(53002)).toBe(false)
+  })
+})

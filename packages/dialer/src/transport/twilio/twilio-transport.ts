@@ -1,3 +1,157 @@
-// Twilio adapter: twilio-transport. The only code that imports @twilio/voice-sdk.
-// Placeholder (P0 scaffold): filled in by a later phase of the plan (§6A).
-export {}
+// TwilioVoiceTransport: the VoiceTransport over @twilio/voice-sdk (pinned
+// 2.18.3). The SDK is imported lazily (a dynamic import, so the built
+// entries never load it statically) and the Device is created on the first
+// register(). Device options: logLevel 'warn' (at debug the SDK logs the
+// token), tokenRefreshMs 60 s (a safety net under our own 50% refresh),
+// closeProtection for an answered call, precise SIP codes (busy closes as
+// busy), and the #475 30 s signalling hold. No `edge` option in v1.
+
+import { createLogForwarder, installLoglevelForwarding, scrubText } from '@ibubbl/dialer-protocol'
+import type { Log } from '../../log/logger.js'
+import type { DisposalRegistry } from '../../platform/disposables.js'
+import type { TransportDeviceEvent, VoiceCallHandle, VoiceDeviceOptions, VoiceTransport } from '../voice-transport.js'
+import type { AudioRoutingPort } from '../audio-routing.js'
+import { createTwilioAudioRouting } from './twilio-audio-routing.js'
+import { TwilioCallHandle } from './twilio-call.js'
+import type { TwilioCallLike, TwilioDeviceLike, TwilioSdkLike } from './twilio-call.js'
+import { mapTwilioError, TOKEN_DEAD_CODES } from './twilio-errors.js'
+
+/** #475: an answered call survives a signalling outage this long (the SDK caps it at 30 s). */
+export const CALL_SIGNALING_HOLD_MS = 30_000
+/** The prompt Twilio shows when leaving the page during an answered call. */
+export const CLOSE_PROTECTION_MESSAGE = 'A call is in progress. Leaving this page will end it.'
+
+const loadRealSdk = async (): Promise<TwilioSdkLike> => await import('@twilio/voice-sdk')
+
+/** The Device options the adapter passes (pinned by a test). */
+export function deviceOptions(opts: VoiceDeviceOptions, version: string): Record<string, unknown> {
+  return {
+    logLevel: 'warn',
+    tokenRefreshMs: 60_000,
+    closeProtection: opts.closeProtection ? CLOSE_PROTECTION_MESSAGE : false,
+    appName: 'ibubbl-sdk',
+    appVersion: version,
+    enableImprovedSignalingErrorPrecision: true,
+    maxCallSignalingTimeoutMs: CALL_SIGNALING_HOLD_MS,
+  }
+}
+
+/** Builds the Twilio voice transport (loads the SDK first). */
+export async function createTwilioVoiceTransport({ log, registry, loadSdk = loadRealSdk, now = () => Date.now() }: {
+  log: Log
+  registry: DisposalRegistry
+  loadSdk?: () => Promise<TwilioSdkLike>
+  now?: () => number
+}): Promise<VoiceTransport> {
+  const sdk = await loadSdk()
+  return new TwilioVoiceTransport(sdk, log, registry, now)
+}
+
+type Listener = (...args: unknown[]) => void
+
+/** The Twilio voice transport. */
+export class TwilioVoiceTransport implements VoiceTransport {
+  readonly audio: AudioRoutingPort
+  readonly #sdk: TwilioSdkLike
+  readonly #log: Log
+  readonly #now: () => number
+  #device: TwilioDeviceLike | null = null
+  readonly #listeners = new Set<(event: TransportDeviceEvent) => void>()
+  #detach: (() => void)[] = []
+  #forwarding = false
+
+  constructor(sdk: TwilioSdkLike, log: Log, _registry: DisposalRegistry, now: () => number) {
+    this.#sdk = sdk
+    this.#log = log
+    this.#now = now
+    this.audio = createTwilioAudioRouting(sdk, () => this.#device)
+  }
+
+  #emit(event: TransportDeviceEvent) {
+    for (const l of [...this.#listeners]) {
+      try {
+        l(event)
+      } catch {
+        // never throw inside Twilio's emit
+      }
+    }
+  }
+
+  #create(token: string, opts: VoiceDeviceOptions): TwilioDeviceLike {
+    if (opts.debugLog && !this.#forwarding) {
+      const forwarder = createLogForwarder({
+        post: (m) => this.#emit({ type: 'log', level: m.level, line: m.message }),
+        now: this.#now,
+        scrub: scrubText,
+      })
+      this.#forwarding = installLoglevelForwarding(this.#sdk.Logger, forwarder.forward)
+    }
+    const device = new this.#sdk.Device(token, deviceOptions(opts, 'ibubbl-sdk'))
+    const on = (event: string, fn: Listener) => {
+      device.on(event, fn)
+      this.#detach.push(() => device.removeListener(event, fn))
+    }
+    on('registering', () => this.#emit({ type: 'registering' }))
+    on('registered', () => this.#emit({ type: 'registered' }))
+    on('unregistered', () => this.#emit({ type: 'unregistered' }))
+    on('tokenWillExpire', () => this.#emit({ type: 'tokenWillExpire' }))
+    on('error', (err) => {
+      const code = (err as { code?: unknown } | null)?.code
+      if (typeof code === 'number' && TOKEN_DEAD_CODES.has(code)) {
+        this.#emit({ type: 'tokenRejected' })
+        return
+      }
+      this.#log.debug('transport.event', { event: 'device-error', raw_code: typeof code === 'number' ? code : null })
+      this.#emit({ type: 'deviceError', code: mapTwilioError(typeof code === 'number' ? code : null) })
+    })
+    on('incoming', (call) => this.#emit({ type: 'incoming', call: TwilioCallHandle.incoming(call as TwilioCallLike) }))
+    return device
+  }
+
+  async register(token: string, opts: VoiceDeviceOptions): Promise<void> {
+    if (!this.#device) {
+      this.#device = this.#create(token, opts)
+    } else {
+      this.#device.updateToken(token)
+    }
+    if (this.#device.state !== 'registered') await this.#device.register()
+  }
+
+  updateToken(token: string): void {
+    try {
+      this.#device?.updateToken(token)
+    } catch (err) {
+      this.#log.warn('transport.event', { event: 'update-token-failed', error: err })
+    }
+  }
+
+  connect(params: { attemptId: string; to: string }): VoiceCallHandle {
+    const device = this.#device
+    if (!device) return TwilioCallHandle.outgoing(Promise.reject(new Error('no device')), params.to)
+    return TwilioCallHandle.outgoing(device.connect({ params: { ibAttempt: params.attemptId, To: params.to } }), params.to)
+  }
+
+  destroy(): void {
+    const device = this.#device
+    this.#device = null
+    for (const off of this.#detach.splice(0)) {
+      try {
+        off()
+      } catch {
+        // gone
+      }
+    }
+    try {
+      device?.destroy()
+    } catch {
+      // already destroyed
+    }
+  }
+
+  on(listener: (event: TransportDeviceEvent) => void): () => void {
+    this.#listeners.add(listener)
+    return () => {
+      this.#listeners.delete(listener)
+    }
+  }
+}
