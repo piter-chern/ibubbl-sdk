@@ -14,7 +14,7 @@ export default defineConfig({
   resolve: { alias },
   test: {
     projects: [
-      { resolve: { alias }, test: { name: 'protocol', root: src('./packages/protocol'), include: ['src/**/*.test.ts', 'test/**/*.test.ts'], environment: 'node' } },
+      { resolve: { alias }, test: { name: 'protocol', root: src('./packages/protocol'), include: ['src/**/*.test.ts', 'test/**/*.test.{ts,mjs}'], environment: 'node' } },
       { resolve: { alias }, test: { name: 'dialer', root: src('./packages/dialer'), include: ['src/**/*.test.ts', 'test/**/*.test.ts'], exclude: ['test/dts/**'], environment: 'node' } },
       { resolve: { alias }, test: { name: 'dialer-react', root: src('./packages/dialer-react'), include: ['src/**/*.test.{ts,tsx}', 'test/**/*.test.{ts,tsx}'], environment: 'happy-dom' } },
       { resolve: { alias }, test: { name: 'dialer-server', root: src('./packages/dialer-server'), include: ['src/**/*.test.ts', 'test/**/*.test.ts'], environment: 'node' } },
