@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest'
 import { FakeBackend } from '../../test/fakes/fake-backend.js'
 import { createFakePlatform } from '../../test/fakes/fake-platform.js'
-import { silentLog } from '../log/logger.js'
+import { createLog, silentLog } from '../log/logger.js'
+import type { Log, LogEntry, LogLevelName } from '../log/logger.js'
 import { DisposalRegistry } from '../platform/disposables.js'
 import { createBeacons } from './beacons.js'
 import { createCallsApi } from './calls-api.js'
@@ -15,12 +16,12 @@ import { BackendError } from './types.js'
 const NOW = Date.UTC(2026, 10, 28, 12, 0, 0)
 const headers = (h: Record<string, string>) => ({ get: (n: string) => h[n] ?? null })
 
-function rig() {
+function rig(log: Log = silentLog) {
   const fp = createFakePlatform()
   const backend = new FakeBackend(fp.fetch, fp.scheduler)
   const registry = new DisposalRegistry()
-  const http = createHttp({ baseUrl: 'https://api.test/', fetch: fp.platform.fetch, scheduler: fp.platform.scheduler, clock: fp.platform.clock, log: silentLog })
-  const api = createCallsApi({ http, credential: () => 't_cred.secret', scheduler: fp.platform.scheduler, registry, random: () => 0.5, log: silentLog })
+  const http = createHttp({ baseUrl: 'https://api.test/', fetch: fp.platform.fetch, scheduler: fp.platform.scheduler, clock: fp.platform.clock, log })
+  const api = createCallsApi({ http, credential: () => 't_cred.secret', scheduler: fp.platform.scheduler, registry, random: () => 0.5, log })
   return { ...fp, backend, registry, http, api }
 }
 
@@ -162,6 +163,60 @@ describe('the timeout table, one test per entry', () => {
     const refused = r.api.callDetails({ attemptId: 'a3' }, 'call:z')
     await r.scheduler.advance(30_000)
     await expect(refused).resolves.toBeNull()
+  })
+
+  test('callByAttempt (F9): not-found-yet 404s log at debug, giving up logs one warn, never dialer_not_enabled', async () => {
+    const entries: { level: LogLevelName; entry: LogEntry }[] = []
+    const record = (level: LogLevelName) => (entry: LogEntry) => { entries.push({ level, entry }) }
+    const log = createLog({ logger: { error: record('error'), warn: record('warn'), info: record('info'), debug: record('debug') }, level: 'debug' })
+    const at = (level: LogLevelName) => entries.filter((e) => e.level === level).map((e) => e.entry)
+    const notFound = { status: 404, body: { detail: { error: 'not_found', message: "No call of this dialer's for that attempt yet." } } }
+    const found = { status: 200, body: { id: 'call_out', direction: 'outbound', line_id: null, line_number: null, contact_name: null, status: 'ringing' } }
+    const r = rig(log)
+
+    // Two not-yet 404s, then the call: two quiet debug lines, no warn.
+    let n = 0
+    r.fetch.route('GET /calls/by-attempt/*', () => (++n <= 2 ? notFound : found))
+    const p = r.api.callDetails({ attemptId: 'a1' }, 'call:x')
+    await r.scheduler.advance(5_000)
+    await expect(p).resolves.toMatchObject({ id: 'call_out' })
+    expect(at('warn')).toEqual([])
+    expect(at('debug')).toEqual([
+      { event: 'backend.failure', fields: expect.objectContaining({ call: 'callByAttempt', status: 404, not_yet: true }) },
+      { event: 'backend.failure', fields: expect.objectContaining({ call: 'callByAttempt', status: 404, not_yet: true }) },
+    ])
+
+    // Never recorded: 5 quiet attempts, then exactly one warn saying it gave up.
+    entries.length = 0
+    r.fetch.route('GET /calls/by-attempt/*', () => notFound)
+    const never = r.api.callDetails({ attemptId: 'a2' }, 'call:y')
+    await r.scheduler.advance(30_000)
+    await expect(never).resolves.toBeNull()
+    expect(at('debug')).toHaveLength(5)
+    expect(at('warn')).toEqual([{ event: 'backend.failure', fields: { call: 'callByAttempt', gave_up: true, attempts: 5 } }])
+    expect(JSON.stringify(entries)).not.toContain('dialer_not_enabled')
+
+    // A 404 for another reason (no such route, older backend) still warns.
+    entries.length = 0
+    r.fetch.route('GET /calls/by-attempt/*', () => ({ status: 404, body: { detail: 'Not Found' } }))
+    const otherCode = r.api.callDetails({ attemptId: 'a3' }, 'call:z')
+    await r.scheduler.advance(30_000)
+    await expect(otherCode).resolves.toBeNull()
+    expect(at('warn').filter((e) => e.fields['status'] === 404)).toHaveLength(5)
+    expect(at('debug')).toEqual([])
+
+    // A 401 on the same route still warns (and isn't retried, so no give-up line).
+    entries.length = 0
+    r.fetch.route('GET /calls/by-attempt/*', () => ({ status: 401, body: { detail: { error: 'session_ended' } } }))
+    await expect(r.api.callDetails({ attemptId: 'a4' }, 'call:w')).resolves.toBeNull()
+    expect(at('warn')).toEqual([{ event: 'backend.failure', fields: expect.objectContaining({ call: 'callByAttempt', status: 401, code: 'session_ended' }) }])
+
+    // GET /calls/{id} doesn't mark not_found as not-yet: its 404 still warns.
+    entries.length = 0
+    r.fetch.route('GET /calls/*', () => notFound)
+    await expect(r.api.callDetails({ callId: 'c9' }, 'call:v')).resolves.toBeNull()
+    expect(at('warn')).toEqual([{ event: 'backend.failure', fields: expect.objectContaining({ call: 'callDetails', status: 404 }) }])
+    expect(at('debug')).toEqual([])
   })
 
   test('answered: 5 s, once after 3 s on a transient failure', async () => {

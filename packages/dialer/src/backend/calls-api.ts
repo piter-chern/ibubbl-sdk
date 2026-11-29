@@ -69,15 +69,23 @@ export function createCallsApi({ http, credential, scheduler, registry, random, 
     async callDetails(target, scope) {
       if ('attemptId' in target) {
         // Outbound: GET /calls/by-attempt/{id} (#165), retried on not-found-yet and transient failures.
+        // 404 not_found is the normal answer until the call is recorded (F9): logged at debug
+        // per attempt, and once at warn if the retries run out without a call id.
         const rule = TIMEOUTS.callByAttempt.retry
         const path = `/calls/by-attempt/${encodeURIComponent(target.attemptId)}`
         for (let attempt = 0; ; attempt++) {
           try {
-            return readCallDetails(await http.request<unknown>('callByAttempt', path, { method: 'GET', credential: cred(), kind: 'call' }))
+            return readCallDetails(await http.request<unknown>('callByAttempt', path, {
+              method: 'GET', credential: cred(), kind: 'call', notYet: { status: 404, code: 'not_found' },
+            }))
           } catch (err) {
             const retryable = isTransient(err) || (err instanceof BackendError && err.status === 404)
             const wait = rule.kind === 'schedule' ? scheduledDelay(rule.delays, attempt, rule.tail) : null
-            if (!retryable || wait === null) return null
+            if (!retryable) return null
+            if (wait === null) {
+              log.warn('backend.failure', { call: 'callByAttempt', gave_up: true, attempts: attempt + 1 })
+              return null
+            }
             await sleep(scope, jittered(wait, random))
           }
         }
