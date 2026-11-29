@@ -34,7 +34,7 @@ describe('@ibubbl/dialer emitted types', () => {
       'AudioBlockedError', 'AudioDevice', 'AudioDevices', 'Call', 'CallAllowance', 'CallClosedInfo', 'CallDirection', 'CallEvents',
       'CallLimitReachedError', 'CallOptions', 'CallOwnedElsewhereError', 'CallSnapshot', 'CallState', 'CloseReason', 'ConversationLine',
       'Dialer', 'DialerError', 'DialerErrorCode', 'DialerEvents', 'DialerLine', 'DialerLogEntry', 'DialerLogLevel', 'DialerLogger',
-      'DialerOptions', 'DialerSnapshot', 'DialerStatus', 'LinePreview', 'LiveCall', 'RateLimitedError', 'TokenRequest', 'TokenResponse',
+      'DialerOptions', 'DialerSnapshot', 'DialerStatus', 'LinePreview', 'LiveCall', 'PreviewLine', 'RateLimitedError', 'TokenRequest', 'TokenResponse',
     ])
   })
 

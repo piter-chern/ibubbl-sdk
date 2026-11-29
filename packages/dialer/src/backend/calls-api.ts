@@ -10,24 +10,24 @@ import type { Scheduler } from '../platform/ports.js'
 import type { Http } from './http.js'
 import { TIMEOUTS } from './timeouts.js'
 import { BackendError } from './types.js'
-import type {
-  CallDetailsResponse, EndTarget, LinesForResponse, LiveCallsResponse, OutcomeResponse, PrepareRequest, PrepareResponse,
-} from './types.js'
+import type { EndTarget, PrepareRequest } from './types.js'
+import { readCallDetails, readLinesFor, readLiveCalls, readOutcome, readPrepared } from './wire-readers.js'
+import type { CallDetails, LinePreview, Prepared, WireLiveCall } from './wire-readers.js'
 
 /** A /calls/end run still waiting to retry (pagehide beacons it, `online` runs it now). */
 export type PendingEnd = { readonly target: EndTarget; runNow(): void }
 
 /** The call routes. */
 export type CallsApi = {
-  prepare(request: PrepareRequest): Promise<PrepareResponse>
-  linesFor(to: string): Promise<LinesForResponse>
+  prepare(request: PrepareRequest): Promise<Prepared>
+  linesFor(to: string): Promise<LinePreview>
   /** One retry after 1 s; null when both fail. */
-  callDetails(target: { callId: string } | { attemptId: string }, scope: string): Promise<CallDetailsResponse | null>
-  live(): Promise<LiveCallsResponse>
+  callDetails(target: { callId: string } | { attemptId: string }, scope: string): Promise<CallDetails | null>
+  live(): Promise<WireLiveCall[]>
   /** Fire and forget; one retry after 3 s on a transient failure. */
   answered(callId: string, scope: string): void
   /** Attempt 1 now, attempt 2 after 1 s, 'unknown' after 3 s. */
-  outcome(callId: string, scope: string): Promise<OutcomeResponse['outcome']>
+  outcome(callId: string, scope: string): Promise<'answered_elsewhere' | 'missed' | 'cancelled' | 'unknown'>
   /** Ends a call on the voice service with keepalive, retrying transient failures. */
   end(target: EndTarget): void
   /** One end request for a live call shown in liveCalls; refusals reject. */
@@ -62,16 +62,16 @@ export function createCallsApi({ http, credential, scheduler, registry, random, 
   let endSeq = 0
 
   return {
-    prepare: (request) => http.request<PrepareResponse>('prepare', '/calls/prepare', { method: 'POST', body: request, credential: cred(), kind: 'call' }),
+    prepare: async (request) => readPrepared(await http.request<unknown>('prepare', '/calls/prepare', { method: 'POST', body: request, credential: cred(), kind: 'call' })),
 
-    linesFor: (to) => http.request<LinesForResponse>('linesFor', '/lines/for', { method: 'POST', body: { to }, credential: cred(), kind: 'call' }),
+    linesFor: async (to) => readLinesFor(await http.request<unknown>('linesFor', '/lines/for', { method: 'POST', body: { to }, credential: cred(), kind: 'call' })),
 
     async callDetails(target, scope) {
       const path = 'callId' in target ? `/calls/${encodeURIComponent(target.callId)}` : `/calls/by-attempt/${encodeURIComponent(target.attemptId)}`
       const rule = TIMEOUTS.callDetails.retry
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
-          return await http.request<CallDetailsResponse>('callDetails', path, { method: 'GET', credential: cred(), kind: 'call' })
+          return readCallDetails(await http.request<unknown>('callDetails', path, { method: 'GET', credential: cred(), kind: 'call' }))
         } catch (err) {
           if (attempt === 1 || rule.kind !== 'once' || !isTransient(err)) return null
           await sleep(scope, jittered(rule.afterMs, random))
@@ -80,7 +80,7 @@ export function createCallsApi({ http, credential, scheduler, registry, random, 
       return null
     },
 
-    live: () => http.request<LiveCallsResponse>('live', '/calls/live', { method: 'GET', credential: cred(), kind: 'call' }),
+    live: async () => readLiveCalls(await http.request<unknown>('live', '/calls/live', { method: 'GET', credential: cred(), kind: 'call' })),
 
     answered(callId, scope) {
       const rule = TIMEOUTS.answered.retry
@@ -104,7 +104,7 @@ export function createCallsApi({ http, credential, scheduler, registry, random, 
       if (rule.kind !== 'deadline') return Promise.resolve('unknown')
       return new Promise((resolve) => {
         let settled = false
-        const done = (o: OutcomeResponse['outcome']) => {
+        const done = (o: 'answered_elsewhere' | 'missed' | 'cancelled' | 'unknown') => {
           if (settled) return
           settled = true
           cancelDeadline()
@@ -119,10 +119,11 @@ export function createCallsApi({ http, credential, scheduler, registry, random, 
             done('unknown')
             return
           }
-          http.request<OutcomeResponse>('outcome', `/calls/${encodeURIComponent(callId)}/outcome?attempt=${attempt + 1}`, { method: 'GET', credential: c, kind: 'call' })
+          http.request<unknown>('outcome', `/calls/${encodeURIComponent(callId)}/outcome?attempt=${attempt + 1}`, { method: 'GET', credential: c, kind: 'call' })
             .then((res) => {
-              const o = res?.outcome
-              if (o === 'answered_elsewhere' || o === 'missed' || o === 'cancelled') done(o)
+              // ringing / answered_here / anything else: not known yet → ask again, then 'unknown'.
+              const o = readOutcome(res)
+              if (o) done(o)
               else next(attempt)
             })
             .catch(() => next(attempt))

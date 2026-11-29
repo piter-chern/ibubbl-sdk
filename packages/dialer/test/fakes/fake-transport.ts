@@ -1,8 +1,11 @@
-// A fake voice transport + calls, behaving like the Twilio adapter does
-// (disconnect() emits 'disconnected' synchronously; ignore() emits nothing;
-// mute() echoes 'muted'). Optionally it installs its own pagehide handler
-// AFTER the engine's, the way Twilio's Device does (#473), and rejects
-// ringing calls there.
+// A fake voice transport + calls, behaving like the Twilio adapter over
+// 2.18.3 does: disconnect() → 'disconnected' one microtask later (the adapter
+// waits for a same-task error); ignore() emits nothing; mute() echoes
+// 'muted'; the shared AudioContext does not exist until a device is created
+// or the click creates it (Device._getOrCreateAudioContext), and a
+// statechange listener attached before that hears nothing. Optionally it
+// installs its own pagehide handler AFTER the engine's, the way Twilio's
+// Device does (#473), and rejects ringing calls there.
 
 import type { AudioContextStateName, AudioRoutingPort } from '../../src/transport/audio-routing.js'
 import type {
@@ -13,7 +16,11 @@ import type { FakeLifecycle, OrderLog } from './fake-platform.js'
 
 /** Audio routing with a settable AudioContext state. */
 export class FakeAudioRouting implements AudioRoutingPort {
+  /** Device._audioContext: undefined until a device or the click creates it. */
+  contextExists = false
   state: AudioContextStateName = 'suspended'
+  /** resume() calls (the click must make them synchronously). */
+  resumes = 0
   /** Whether resume() works (inside a click it does). */
   resumable = true
   outputSupported = true
@@ -22,16 +29,24 @@ export class FakeAudioRouting implements AudioRoutingPort {
   ringtone = true
   readonly #listeners = new Set<(s: AudioContextStateName) => void>()
 
+  /** What `new Device()` (or _getOrCreateAudioContext) does. */
+  createContext(): void {
+    this.contextExists = true
+  }
   setState(next: AudioContextStateName): void {
     this.state = next
     for (const l of [...this.#listeners]) l(next)
   }
-  audioContextState(): AudioContextStateName { return this.state }
+  audioContextState(): AudioContextStateName { return this.contextExists ? this.state : 'unavailable' }
   onAudioContextStateChange(listener: (s: AudioContextStateName) => void): () => void {
+    // No context yet: like Twilio's routing, nothing to listen to (the listener never fires).
+    if (!this.contextExists) return () => {}
     this.#listeners.add(listener)
     return () => this.#listeners.delete(listener)
   }
   resumeAudioContext(): Promise<void> {
+    this.createContext()
+    this.resumes += 1
     if (this.resumable && this.state !== 'running') this.setState('running')
     return Promise.resolve()
   }
@@ -103,7 +118,9 @@ export class FakeCall implements VoiceCallHandle {
     this.commands.push('disconnect')
     this.order.push('transport.disconnect')
     if (this.#status === 'closed') return
-    this.emit({ type: 'disconnected', cause: 'remote' })
+    this.#status = 'closed'
+    this.track?.stop()
+    queueMicrotask(() => this.emit({ type: 'disconnected', cause: 'remote' }))
   }
   mute(muted: boolean): void {
     this.commands.push(`mute:${muted}`)
@@ -134,6 +151,8 @@ export class FakeVoiceTransport implements VoiceTransport {
   failRegister = false
   /** Answer register() with 'registered' at once. */
   autoRegister = true
+  /** The device is between register() and 'registered'. */
+  registering = false
   lastOptions: VoiceDeviceOptions | null = null
   readonly #listeners = new Set<(e: TransportDeviceEvent) => void>()
   #devicePagehide: (() => void) | null = null
@@ -157,6 +176,8 @@ export class FakeVoiceTransport implements VoiceTransport {
     if (!this.deviceAlive) {
       this.deviceAlive = true
       this.order.push('device.created')
+      this.audio.createContext()
+      this.emit({ type: 'deviceCreated' })
       // Like Twilio's Device constructor: its own pagehide → destroy() → reject() ringing calls.
       if (this.lifecycle) {
         this.#devicePagehide = this.lifecycle.onPageHide(() => {
@@ -171,6 +192,15 @@ export class FakeVoiceTransport implements VoiceTransport {
     }
     if (this.autoRegister) queueMicrotask(() => this.emit({ type: 'registered' }))
     return Promise.resolve()
+  }
+
+  unregisterCalls = 0
+  /** Like Device.unregister(): leaves the shared ring; calls go on. */
+  unregister(): void {
+    this.unregisterCalls += 1
+    if (!this.registered) return
+    this.registered = false
+    queueMicrotask(() => this.emit({ type: 'unregistered' }))
   }
 
   updateToken(token: string): void {

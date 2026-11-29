@@ -9,7 +9,8 @@ export interface AudioRoutingPort {
   audioContextState(): AudioContextStateName
   /** Calls back on every AudioContext state change. */
   onAudioContextStateChange(listener: (state: AudioContextStateName) => void): () => void
-  /** AudioContext.resume(); call it inside a click. */
+  /** Creates the shared AudioContext if it doesn't exist yet, then resume(): call it inside a click
+   *  (both happen synchronously, before the returned promise). */
   resumeAudioContext(): Promise<void>
   /** Turns the incoming-call ringtone on or off; false when it could not. */
   setIncomingSound(enabled: boolean): boolean

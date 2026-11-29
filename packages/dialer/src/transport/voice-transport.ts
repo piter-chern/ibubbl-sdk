@@ -51,6 +51,8 @@ export interface VoiceCallHandle {
 /** What the device reports. */
 export type TransportDeviceEvent =
   | { readonly type: 'registering' }
+  /** A device was created (its shared AudioContext exists from now on). */
+  | { readonly type: 'deviceCreated' }
   | { readonly type: 'registered' }
   | { readonly type: 'unregistered' }
   | { readonly type: 'tokenWillExpire' }
@@ -73,6 +75,8 @@ export interface VoiceTransport {
   readonly audio: AudioRoutingPort
   /** Creates the device on the first call (then only updates its token) and registers for incoming calls. */
   register(token: string, options: VoiceDeviceOptions): Promise<void>
+  /** Stops ringing here for inbound calls (leaves the shared ring); calls in progress go on. */
+  unregister(): void
   updateToken(token: string): void
   /** Places an outbound call for a prepared attempt. Events come later on the handle. */
   connect(params: { attemptId: string; to: string }): VoiceCallHandle

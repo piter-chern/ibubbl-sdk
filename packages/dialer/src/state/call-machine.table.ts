@@ -20,6 +20,8 @@ import type { CallStatus } from './project.js'
 
 /** No audio this long after a call opened → a `no_audio` warning. */
 export const AUDIO_DEADLINE_MS = 10_000
+/** An accept() the transport never confirms (no 'accept') fails after this long. */
+export const ACCEPT_DEADLINE_MS = 15_000
 /** A hang-up the transport never confirms closes anyway after this long. */
 export const CLOSE_DEADLINE_MS = 5_000
 /** The voice service ends a call that stays reconnecting past its 30 s hold;
@@ -94,6 +96,7 @@ export type CallEvent =
   | ({ readonly type: 'audioDeadline' } & Ids)
   | ({ readonly type: 'holdDeadline' } & Ids)
   | ({ readonly type: 'closeDeadline' } & Ids)
+  | ({ readonly type: 'acceptDeadline' } & Ids)
   // lifecycle
   | { readonly type: 'pagehide' }
   /** destroy(): like pagehide, but a ringing call's local ignore is the dialer machine's (R7-1). */
@@ -108,7 +111,7 @@ export const CALL_EVENT_TYPES: readonly CallEventType[] = [
   'ringing', 'accepted', 'reconnecting', 'reconnected', 'disconnected', 'cancelled', 'rejected', 'error', 'transportClosed',
   'audioArrived', 'warning', 'warningCleared', 'muted',
   'prepared', 'prepareFailed', 'details', 'outcome',
-  'outcomeDeadline', 'audioDeadline', 'holdDeadline', 'closeDeadline',
+  'outcomeDeadline', 'audioDeadline', 'holdDeadline', 'closeDeadline', 'acceptDeadline',
   'pagehide', 'teardown',
 ]
 
@@ -122,7 +125,7 @@ export const CALL_EVENT_SOURCE: { readonly [T in CallEventType]: CallEventSource
   cancelled: 'transport', rejected: 'transport', error: 'transport', transportClosed: 'transport', audioArrived: 'transport',
   warning: 'transport', warningCleared: 'transport', muted: 'transport',
   prepared: 'backend', prepareFailed: 'backend', details: 'backend', outcome: 'backend',
-  outcomeDeadline: 'timer', audioDeadline: 'timer', holdDeadline: 'timer', closeDeadline: 'timer',
+  outcomeDeadline: 'timer', audioDeadline: 'timer', holdDeadline: 'timer', closeDeadline: 'timer', acceptDeadline: 'timer',
   pagehide: 'lifecycle', teardown: 'lifecycle',
 }
 
@@ -143,16 +146,17 @@ export type CallTable = { readonly [S in CallStatus]: { readonly [T in CallEvent
 // ---------------------------------------------------------------------------
 
 const emit = (m: CallModel, event: CallPublicEvent): Effect => ({ kind: 'emit', target: 'call', callRef: m.callRef, event })
-const timerStart = (m: CallModel, name: 'outcomeDeadline' | 'audioDeadline' | 'holdDeadline' | 'closeDeadline', ms: number): Effect =>
+type CallTimer = 'outcomeDeadline' | 'audioDeadline' | 'holdDeadline' | 'closeDeadline' | 'acceptDeadline'
+const timerStart = (m: CallModel, name: CallTimer, ms: number): Effect =>
   ({ kind: 'timer.start', scope: m.callRef, name, ms, jitter: false })
-const timerCancel = (m: CallModel, name: 'outcomeDeadline' | 'audioDeadline' | 'holdDeadline' | 'closeDeadline'): Effect =>
+const timerCancel = (m: CallModel, name: CallTimer): Effect =>
   ({ kind: 'timer.cancel', scope: m.callRef, name })
 
-/** What /calls/end targets: the call id, else (outbound) the attempt; inbound needs its call id. */
+/** What /calls/end targets. Backend #165: `{call_id}` matches inbound calls only, so an outbound call is
+ *  always ended by its attempt (even once its call id is known); an inbound call needs its call id. */
 export function endTarget(m: CallModel): EndTargetRef | null {
-  if (m.callId) return { callId: m.callId }
-  if (m.direction === 'outbound' && m.attemptId) return { attemptId: m.attemptId }
-  return null
+  if (m.direction === 'outbound') return m.attemptId ? { attemptId: m.attemptId } : null
+  return m.callId ? { callId: m.callId } : null
 }
 
 /** The /calls/end effect, once per call; never for an inbound call that wasn't answered here
@@ -304,10 +308,10 @@ const H = {
   pagehideAnswered: (m: CallModel): Step => close(m, 'completed', null, beaconEnd(m)),
 
   // ---- inbound -------------------------------------------------------------------
-  accept: (m: CallModel): Step => moveTo(m, 'accepting', {}, [{ kind: 'transport.accept', callRef: m.callRef }]),
+  accept: (m: CallModel): Step => moveTo(m, 'accepting', {}, [{ kind: 'transport.accept', callRef: m.callRef }, timerStart(m, 'acceptDeadline', ACCEPT_DEADLINE_MS)]),
   ignore: (m: CallModel): Step => close(m, 'rejected', null, [{ kind: 'transport.ignore', callRef: m.callRef }]),
   acceptedInbound: (m: CallModel, e: EventOf<'accepted'>): Step =>
-    moveTo(m, 'open', { opened: true, openedAt: e.at }, [], [
+    moveTo(m, 'open', { opened: true, openedAt: e.at }, [timerCancel(m, 'acceptDeadline')], [
       emit(m, { name: 'accepted' }),
       ...(m.callId ? [{ kind: 'backend.answered', callRef: m.callRef, callId: m.callId } as const] : []),
       timerStart(m, 'audioDeadline', AUDIO_DEADLINE_MS),
@@ -327,6 +331,10 @@ const H = {
   acceptingTransportClosed: (m: CallModel): Step => {
     const info = errorInfo('connection_failed')
     return close(m, 'failed', info, [emit(m, { name: 'error', error: info })])
+  },
+  acceptDeadline: (m: CallModel): Step => {
+    const info = errorInfo('connection_failed')
+    return close(m, 'failed', info, [emit(m, { name: 'error', error: info }), { kind: 'transport.disconnect', callRef: m.callRef }])
   },
   hangupAccepting: (m: CallModel): Step =>
     moveTo(m, 'closing', { pendingReason: 'rejected' }, [
@@ -358,7 +366,7 @@ const BASE = {
   ringing: I, accepted: I, reconnecting: I, reconnected: I, disconnected: I, cancelled: I, rejected: I, error: I,
   transportClosed: I, audioArrived: I, warning: I, warningCleared: I, muted: I,
   prepared: I, prepareFailed: I, details: I, outcome: I,
-  outcomeDeadline: I, audioDeadline: I, holdDeadline: I, closeDeadline: I,
+  outcomeDeadline: I, audioDeadline: I, holdDeadline: I, closeDeadline: I, acceptDeadline: I,
   pagehide: I, teardown: I,
 } as const satisfies { readonly [T in CallEventType]: Cell<T> }
 
@@ -462,6 +470,7 @@ export const CALL_TABLE: CallTable = {
     disconnected: H.acceptingDisconnected,
     error: H.errorPreOpen,
     transportClosed: H.acceptingTransportClosed,
+    acceptDeadline: H.acceptDeadline,
     warning: H.warning,
     warningCleared: H.warningCleared,
     details: H.details,

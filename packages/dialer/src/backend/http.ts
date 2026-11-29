@@ -66,6 +66,8 @@ export function mapHttpFailure(
   const source = kind === 'token' ? 'token' : 'call'
   let code: DialerErrorCode
   if (status === 0) code = 'connection_failed'
+  // 401 token_expired: the dialer token expired or was released; a new mint fixes it (retryable).
+  else if (status === 401 && rawCode === 'token_expired') code = 'token_expired'
   else if (status === 401 && rawCode !== 'origin_not_allowed') code = 'session_ended'
   else if (status === 429) code = rawCode === 'call_limit_reached' || rawCode === 'token_call_limit' ? rawCode : 'rate_limited'
   else if (status >= 500) code = kind === 'token' ? 'token_unavailable' : 'call_failed'

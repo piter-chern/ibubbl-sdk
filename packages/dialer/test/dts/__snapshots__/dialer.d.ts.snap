@@ -89,13 +89,31 @@ type DialerSnapshot = {
     readonly error: DialerErrorInfo | null;
 };
 
-/** The "Calling from" preview of conversationLineFor(). */
-type LinePreview = {
-    readonly conversationLine: DialerLine | null;
-    readonly textingLine: DialerLine | null;
-    readonly defaultLine: DialerLine;
+/** A line in the "Calling from" preview. */
+type PreviewLine = {
+    readonly id: string;
+    /** null when the line is no longer this account's (it changed hands). */
+    readonly number: string | null;
+    /** This session may call from it. */
+    readonly allowed: boolean;
+    /** It can place calls now. */
     readonly usable: boolean;
+};
+/** Which line a call would use, and why (conversationLineFor()). */
+type LinePreview = {
+    /** The line a call with no lineId would dial from, or null (see `reason`). */
+    readonly line: {
+        readonly id: string;
+        readonly number: string | null;
+    } | null;
+    readonly usable: boolean;
+    /** `line_not_allowed` or `line_unusable` when `line` is null. */
     readonly reason: string | null;
+    /** A line to offer instead, when there is one. */
+    readonly candidate: Readonly<Record<string, unknown>> | null;
+    readonly conversationLine: PreviewLine | null;
+    readonly textingLine: PreviewLine | null;
+    readonly defaultLine: PreviewLine | null;
 };
 
 /** Any error from the SDK. */
@@ -314,7 +332,16 @@ type DialerEvents = {
     }];
     /** The same user's live calls changed. */
     liveCalls: [calls: readonly LiveCall[]];
-    /** A dialer warning started: `registration_lost`, `offline`, `audio_blocked`, `session_mismatch`, `input_device_lost`, `output_device_lost`, `destroy_while_ringing` (destroy() ended a ringing call's ring for everyone: create the Dialer once at the app root). */
+    /**
+     * A dialer warning started: `registration_lost`, `offline`, `audio_blocked`, `session_mismatch`,
+     * `input_device_lost`, `output_device_lost`, `destroy_while_ringing` (destroy() ended a ringing
+     * call's ring for everyone: create the Dialer once at the app root).
+     *
+     * `audio_blocked` fires at `ready` and at each `incoming` while the browser won't play audio: the
+     * ringtone is silent (calls still work, and answered audio still plays). It happens when `start()`
+     * ran before the voice engine loaded, or in a browser that needs a fresh click (Safari). Show an
+     * "Enable sound" button whose click calls `enableAudio()`.
+     */
     warning: [warning: string];
     /** A dialer warning ended. */
     warningCleared: [warning: string];
@@ -353,10 +380,21 @@ declare class Dialer {
      * Call it from a click (the browser only allows audio after one).
      * Resolves when the dialer is ready.
      *
+     * Audio can only be unlocked inside the click if the voice engine has
+     * already loaded (it starts loading at `new Dialer()`). If `start()` runs
+     * before that, for example from a click right after the page loads, the
+     * unlock happens a moment later, outside the click, and some browsers
+     * (Safari) keep the ringtone silent. The dialer then fires the
+     * `audio_blocked` warning at `ready`: show an "Enable sound" button that
+     * calls `enableAudio()`.
+     *
      * @example
      * startButton.onclick = async () => {
      *   await dialer.start()
      * }
+     * dialer.on('warning', (w) => {
+     *   if (w === 'audio_blocked') enableSoundButton.hidden = false // its onclick: () => dialer.enableAudio()
+     * })
      */
     start(): Promise<void>;
     /**
@@ -426,4 +464,4 @@ declare class Dialer {
 }
 
 export { AudioBlockedError, Call, CallLimitReachedError, CallOwnedElsewhereError, Dialer, DialerError, RateLimitedError };
-export type { AudioDevice, AudioDevices, CallClosedInfo, CallEvents, CallOptions, CallSnapshot, ConversationLine, DialerEvents, DialerLogEntry, DialerLogLevel, DialerLogger, DialerOptions, DialerSnapshot, DialerStatus, LinePreview, LiveCall, TokenRequest, TokenResponse };
+export type { AudioDevice, AudioDevices, CallClosedInfo, CallEvents, CallOptions, CallSnapshot, ConversationLine, DialerEvents, DialerLogEntry, DialerLogLevel, DialerLogger, DialerOptions, DialerSnapshot, DialerStatus, LinePreview, LiveCall, PreviewLine, TokenRequest, TokenResponse };

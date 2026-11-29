@@ -26,6 +26,8 @@ export type DialerModel = {
   readonly reregisterUsed: boolean
   /** The one automatic re-register is scheduled (a late timer without it is ignored). */
   readonly reregisterPending: boolean
+  /** The device must be destroyed, but a call is live: it waits for the call's end (a call is never cut by a stop). */
+  readonly destroyDeferred: boolean
   /** Warnings raised and not yet cleared. */
   readonly warnings: readonly string[]
   readonly online: boolean
@@ -42,7 +44,8 @@ export type DialerEvent =
   // tokens
   | { readonly type: 'credentialsReady' }
   | { readonly type: 'refreshStarted' }
-  | { readonly type: 'refreshFailed'; readonly error: DialerErrorInfo; readonly fatal: boolean; readonly retryInMs: number | null }
+  /** callLive: a call is live, so a fatal stop must not destroy the device yet. */
+  | { readonly type: 'refreshFailed'; readonly error: DialerErrorInfo; readonly fatal: boolean; readonly retryInMs: number | null; readonly callLive: boolean }
   // transport
   | { readonly type: 'registered' }
   | { readonly type: 'unregistered' }
@@ -59,6 +62,11 @@ export type DialerEvent =
   | { readonly type: 'pageshowPersisted' }
   // timer
   | { readonly type: 'reregisterDue' }
+  /** The registration held REGISTRATION_STABLE_MS: the one automatic re-register is available again. */
+  | { readonly type: 'registrationStable' }
+  // calls
+  /** The last live call ended. */
+  | { readonly type: 'callsEnded' }
 
 /** A dialer event's type. */
 export type DialerEventType = DialerEvent['type']
@@ -70,7 +78,7 @@ export const DIALER_EVENT_TYPES: readonly DialerEventType[] = [
   'registered', 'unregistered', 'registrationFailed', 'tokenRejected', 'tokenWillExpire',
   'startFailed',
   'online', 'offline', 'wallClockCheck', 'pagehide', 'pageshowPersisted',
-  'reregisterDue',
+  'reregisterDue', 'registrationStable', 'callsEnded',
 ]
 
 /** The user commands among them. */
@@ -87,6 +95,10 @@ export type DialerTable = { readonly [S in DialerStatus]: { readonly [T in Diale
 /** A dialer transition's result. */
 export type DialerTransition = { readonly state: DialerModel; readonly effects: readonly Effect[]; readonly outcome: 'applied' | 'ignored' | 'invalid_state' }
 
+/** A registration that holds this long re-arms the one automatic re-register. Shorter would let tabs
+ *  swap the 10 registration slots back and forth (each re-register drops another tab's). */
+export const REGISTRATION_STABLE_MS = 60_000
+
 /** The warning when the device lost its registration for good. */
 export const REGISTRATION_LOST = 'registration_lost'
 /** The warning when destroy() ends a ringing call's shared ring (R7-1). */
@@ -97,7 +109,7 @@ export const OFFLINE = 'offline'
 
 /** The dialer before start(). */
 export const INITIAL_DIALER: DialerModel = Object.freeze({
-  status: 'idle', hasCredentials: false, registered: false, reregisterUsed: false, reregisterPending: false, warnings: [], online: true, error: null,
+  status: 'idle', hasCredentials: false, registered: false, reregisterUsed: false, reregisterPending: false, destroyDeferred: false, warnings: [], online: true, error: null,
 })
 
 const emit = (event: DialerPublicEvent): Effect => ({ kind: 'emit', target: 'dialer', event })
@@ -136,18 +148,29 @@ const H = {
   refreshStarted: (m: DialerModel): Step => ({ state: { ...m, status: 'refreshing' }, effects: [] }),
   refreshFailed: (m: DialerModel, e: EventOf<'refreshFailed'>): Step =>
     e.fatal
-      ? { state: { ...m, status: 'stopped', error: e.error, registered: false }, effects: [{ kind: 'transport.destroy' }, emit({ name: 'error', error: e.error })] }
+      ? e.callLive
+        // Session revoked mid-call: the call continues, but this tab leaves the shared ring at once
+        // (unregister); the device itself goes when the call ends.
+        ? { state: { ...m, status: 'stopped', error: e.error, destroyDeferred: true, registered: false }, effects: [{ kind: 'transport.unregister' }, emit({ name: 'error', error: e.error })] }
+        : { state: { ...m, status: 'stopped', error: e.error, registered: false }, effects: [{ kind: 'transport.destroy' }, emit({ name: 'error', error: e.error })] }
       : { state: m, effects: [emit({ name: 'tokenRefreshFailed', error: e.error, retryInMs: e.retryInMs })] },
+  callsEnded: (m: DialerModel): Step | null =>
+    m.destroyDeferred ? { state: { ...m, destroyDeferred: false, registered: false }, effects: [{ kind: 'transport.destroy' }] } : null,
+  registrationStable: (m: DialerModel): Step | null =>
+    m.registered && m.reregisterUsed ? { state: { ...m, reregisterUsed: false }, effects: [] } : null,
   startFailed: (m: DialerModel, e: EventOf<'startFailed'>): Step => ({
     state: { ...m, status: 'stopped', error: e.error, registered: false },
     effects: [{ kind: 'transport.destroy' }, emit({ name: 'error', error: e.error })],
   }),
   registeredStarting: (m: DialerModel): Step => ({ state: { ...m, status: 'ready', registered: true }, effects: [emit({ name: 'ready' })] }),
-  registeredDegraded: (m: DialerModel): Step | null =>
-    m.online ? clearing(m, { status: 'ready', registered: true }) : { state: { ...m, registered: true }, effects: [] },
+  registeredDegraded: (m: DialerModel): Step => {
+    // Re-registered: once it has held a while, the one automatic re-register is available again.
+    const stable: Effect[] = m.reregisterUsed ? [{ kind: 'timer.start', scope: 'dialer', name: 'registrationStable', ms: REGISTRATION_STABLE_MS, jitter: false }] : []
+    return m.online ? clearing(m, { status: 'ready', registered: true }, stable) : { state: { ...m, registered: true }, effects: stable }
+  },
   registrationLost: (m: DialerModel): Step =>
     m.reregisterUsed
-      ? withWarning(m, REGISTRATION_LOST, { status: 'degraded', registered: false })
+      ? withWarning(m, REGISTRATION_LOST, { status: 'degraded', registered: false }, [{ kind: 'timer.cancel', scope: 'dialer', name: 'registrationStable' }])
       : {
           state: { ...m, status: 'degraded', registered: false, reregisterUsed: true, reregisterPending: true },
           effects: [{ kind: 'timer.start', scope: 'dialer', name: 'reregister', ms: REREGISTER_DELAY_MS, jitter: true }],
@@ -192,11 +215,12 @@ const BASE = {
   registered: I, unregistered: I, registrationFailed: I, tokenRejected: I, tokenWillExpire: I,
   startFailed: I,
   online: I, offline: I, wallClockCheck: I, pagehide: I, pageshowPersisted: I,
-  reregisterDue: I,
+  reregisterDue: I, registrationStable: I, callsEnded: I,
 } as const satisfies { readonly [T in DialerEventType]: Cell<T> }
 
 const RUNNING = {
   ...BASE,
+  registrationStable: H.registrationStable,
   credentialsReady: H.credentialsReady,
   refreshFailed: H.refreshFailed,
   tokenRejected: H.tokenRejected,
@@ -243,7 +267,7 @@ export const DIALER_TABLE: DialerTable = {
     offline: H.offlineDegraded,
     reregisterDue: H.reregister,
   },
-  stopped: { ...BASE, start: H.start, reconnect: X, online: H.onlineIdle, offline: H.offlineIdle },
+  stopped: { ...BASE, start: H.start, reconnect: X, online: H.onlineIdle, offline: H.offlineIdle, callsEnded: H.callsEnded },
   destroyed: { ...BASE, start: X, reconnect: X, destroy: I },
 }
 

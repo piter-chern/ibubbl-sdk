@@ -94,8 +94,9 @@ describe('Dialer input validation and getters', () => {
     expect(h.dialer.sessionId).toBe('sess_1')
     expect(h.dialer.allowance?.mode).toBe('enforce')
     expect(h.dialer.incomingCalls).toEqual([])
-    await expect(h.dialer.conversationLineFor('+13475550100')).resolves.toEqual({
-      conversationLine: { id: 'line_2', number: '+19175550122' }, textingLine: null, defaultLine: { id: 'line_1', number: '+19175550111' }, usable: true, reason: null,
+    await expect(h.dialer.conversationLineFor('+13475550100')).resolves.toMatchObject({
+      line: { number: '+19175550122' }, usable: true, reason: null, candidate: null,
+      conversationLine: { number: '+19175550122', allowed: true, usable: true }, defaultLine: { number: '+19175550111' },
     })
     await expect(h.dialer.devices()).resolves.toMatchObject({ outputSelectionSupported: true })
     await h.dialer.destroy()

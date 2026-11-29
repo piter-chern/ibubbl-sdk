@@ -182,6 +182,7 @@ describe('redaction: no secret or personal data reaches any log entry', () => {
     // the voice SDK's log lines (the adapter already scrubbed; the log path redacts again)
     h.transport.emit({ type: 'log', level: 'warn', line: 'ws error eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJlc2lnbmF0dXJl CA0123456789abcdef0123456789abcdef to +13475550100' })
     call.hangup()
+    await h.scheduler.advance(0)
     // a backend refusal carrying personal data in its message
     h.backend.prepareQueue.push({ status: 422, body: { detail: { error: 'number_suppressed', message: 'Dana Contact (+13475550100) opted out' } } })
     await expect(h.dialer.call('+13475550100')).rejects.toMatchObject({ code: 'number_suppressed' })
@@ -288,8 +289,12 @@ describe('effect coverage', () => {
       for (const t of DIALER_EVENT_TYPES) {
         if (typeof DIALER_TABLE[status][t] !== 'function') continue
         const m = { ...INITIAL_DIALER, status, hasCredentials: true, online: t !== 'online', reregisterPending: true }
-        const event = (t === 'destroy' ? { type: t, ringing: ['c_1'] } : t === 'refreshFailed' ? { type: t, error: { code: 'token_unavailable', retryable: true }, fatal: false, retryInMs: 1 } : t === 'startFailed' ? { type: t, error: { code: 'microphone_unavailable', retryable: false } } : { type: t }) as DialerEvent
+        const event = (t === 'destroy' ? { type: t, ringing: ['c_1'] } : t === 'refreshFailed' ? { type: t, error: { code: 'token_unavailable', retryable: true }, fatal: false, retryInMs: 1, callLive: false } : t === 'startFailed' ? { type: t, error: { code: 'microphone_unavailable', retryable: false } } : { type: t }) as DialerEvent
         for (const e of transitionDialer(m, event).effects) produced.add(e.kind)
+        if (t === 'refreshFailed') {
+          const live: DialerEvent = { type: t, error: { code: 'session_ended', retryable: false }, fatal: true, retryInMs: null, callLive: true }
+          for (const e of transitionDialer(m, live).effects) produced.add(e.kind)
+        }
       }
     }
     expect([...produced].sort()).toEqual([...EFFECT_KINDS].sort())

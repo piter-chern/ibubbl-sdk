@@ -75,13 +75,8 @@ export type EngineEvent =
   | { readonly target: 'call'; readonly callRef: string; readonly event: CallPublicEvent; readonly durationS: number | null }
 
 /** The "Calling from" preview of conversationLineFor(). */
-export type LinePreview = {
-  readonly conversationLine: DialerLine | null
-  readonly textingLine: DialerLine | null
-  readonly defaultLine: DialerLine
-  readonly usable: boolean
-  readonly reason: string | null
-}
+export type { LinePreview, PreviewLine } from '../backend/wire-readers.js'
+import type { LinePreview } from '../backend/wire-readers.js'
 
 /** Engine options (validated by the API). */
 export type EngineOptions = {
@@ -206,6 +201,7 @@ export function createEngineCore(deps: EngineDeps): Engine {
   const readyWaiters: Waiter[] = []
   const throttle = createErrorThrottle()
   let audioWatch: Cancel | null = null
+  let engineDestroyed = false
 
   // ---- tokens ---------------------------------------------------------------
   const tokens: TokenManager = createTokenManager({
@@ -218,9 +214,20 @@ export function createEngineCore(deps: EngineDeps): Engine {
     reuseStoredSession: () => !duplicateTab,
     registry,
     log,
-    hasLiveCall: () => [...calls.values()].some((c) => c.model.status !== 'closed'),
+    hasLiveCall: () => hasLiveCall(),
     onEvent: (e) => onTokenEvent(e),
   })
+
+  /** A session that ended (or isn't ours) is never offered again by a later start() — but only once no
+   *  call is live: a live call still ends with this credential (/calls/end, its beacon). */
+  function forgetDeadSession() {
+    if (dialer.status !== 'stopped' || hasLiveCall()) return
+    if (dialer.error && (dialer.error.code === 'session_ended' || dialer.error.code === 'session_mismatch')) tokens.forgetSession()
+  }
+
+  function hasLiveCall(): boolean {
+    return [...calls.values()].some((c) => c.model.status !== 'closed')
+  }
 
   // ---- media ------------------------------------------------------------------
   const audio: AudioUnlock = createAudioUnlock({ routing: () => transport?.audio ?? null, silentAudio: platform.silentAudio })
@@ -413,6 +420,10 @@ export function createEngineCore(deps: EngineDeps): Engine {
     registry.disposeScope(callScope(callRef))
     for (const key of [...timers.keys()]) if (key.startsWith(`${callRef}|`)) timers.delete(key)
     tokens.callEnded()
+    if (!hasLiveCall()) {
+      dispatchDialer({ type: 'callsEnded' })
+      forgetDeadSession()
+    }
     if (dialer.status !== 'destroyed') refreshLiveCalls()
   }
 
@@ -440,7 +451,7 @@ export function createEngineCore(deps: EngineDeps): Engine {
         return
       case 'failed':
         lastFailure = e.error
-        dispatchDialer({ type: 'refreshFailed', error: errorInfo(e.error.code), fatal: e.fatal, retryInMs: e.retryInMs })
+        dispatchDialer({ type: 'refreshFailed', error: errorInfo(e.error.code), fatal: e.fatal, retryInMs: e.retryInMs, callLive: hasLiveCall() })
         return
       case 'sessionMismatch':
         emitDialer({ name: 'warning', warning: 'session_mismatch' })
@@ -463,6 +474,12 @@ export function createEngineCore(deps: EngineDeps): Engine {
   function onDeviceEvent(e: TransportDeviceEvent) {
     switch (e.type) {
       case 'registering':
+        return
+      case 'deviceCreated':
+        // The shared AudioContext exists now (if the click didn't create it already): watch it, report it.
+        watchAudio()
+        emitDialer({ name: 'audio', playable: audio.playable() })
+        publishOutsideDrain()
         return
       case 'registered':
         dispatchDialer({ type: 'registered' })
@@ -527,6 +544,10 @@ export function createEngineCore(deps: EngineDeps): Engine {
       for (const w of readyWaiters.splice(0)) w.resolve()
       refreshLiveCalls()
     }
+    if (dialer.status === 'stopped') {
+      tokens.pause()
+      forgetDeadSession()
+    }
     if (dialer.status === 'stopped' || dialer.status === 'destroyed') {
       const err = dialer.status === 'stopped'
         ? (lastFailure && !DIALER_ERRORS[lastFailure.code].retryable ? engineError(lastFailure) : engineError(dialer.error?.code ?? 'unknown_error'))
@@ -540,6 +561,8 @@ export function createEngineCore(deps: EngineDeps): Engine {
     if (!transportLoad) {
       transportLoad = deps.loadTransport().then((t) => {
         transport = t
+        // Loaded after destroy(): attach nothing (the registry is already empty).
+        if (engineDestroyed) return t
         registry.add(DIALER_SCOPE, 'listener', t.on((e) => {
           try {
             onDeviceEvent(e)
@@ -547,21 +570,31 @@ export function createEngineCore(deps: EngineDeps): Engine {
             log.error('effect.failed', { kind: 'device-event', error: err })
           }
         }))
-        audioWatch = t.audio.onAudioContextStateChange(() => {
-          emitDialer({ name: 'audio', playable: audio.playable() })
-          publishOutsideDrain()
+        registry.add(DIALER_SCOPE, 'listener', () => {
+          audioWatch?.()
+          audioWatch = null
         })
-        registry.add(DIALER_SCOPE, 'listener', () => audioWatch?.())
         return t
       })
     }
     return transportLoad
   }
 
+  /** (Re)attaches the AudioContext statechange listener: the context exists only once a Device was
+   *  created or the click created it, so this runs after each of those. */
+  function watchAudio() {
+    if (!transport || engineDestroyed) return
+    audioWatch?.()
+    audioWatch = transport.audio.onAudioContextStateChange(() => {
+      emitDialer({ name: 'audio', playable: audio.playable() })
+      publishOutsideDrain()
+    })
+  }
+
   function refreshLiveCalls() {
     if (!tokens.credential()) return
-    void callsApi.live().then((res) => {
-      const next: LiveCall[] = (res?.data ?? []).map((c) => ({ id: c.id, direction: c.direction, lineNumber: c.line_number, ownedHere: c.owned_here }))
+    void callsApi.live().then((rows) => {
+      const next: LiveCall[] = rows.map((c) => ({ id: c.id, direction: c.direction, lineNumber: c.lineNumber, ownedHere: c.ownedHere }))
       const same = next.length === liveCalls.length && next.every((c, i) => {
         const p = liveCalls[i]
         return !!p && p.id === c.id && p.ownedHere === c.ownedHere && p.lineNumber === c.lineNumber && p.direction === c.direction
@@ -628,13 +661,15 @@ export function createEngineCore(deps: EngineDeps): Engine {
           try {
             res = await callsApi.prepare(request)
           } catch (err) {
-            if (!(err instanceof BackendError) || err.code !== 'token_call_limit') throw err
+            // A used-up or expired dialer token: mint a new one and try once more with the same key.
+            if (!(err instanceof BackendError) || (err.code !== 'token_call_limit' && err.code !== 'token_expired')) throw err
+            if (err.code === 'token_expired') tokens.markReleased()
             tokens.exhaustCallBudget()
             await tokens.reserveCall()
             res = await callsApi.prepare(request)
           }
           if (res.allowance) setAllowance(res.allowance)
-          dispatchCall(e.callRef, { type: 'prepared', callRef: e.callRef, attemptId: res.attempt_id, lineId: res.line_id, lineNumber: res.line_number, contactName: res.contact_name })
+          dispatchCall(e.callRef, { type: 'prepared', callRef: e.callRef, attemptId: res.attemptId, lineId: res.lineId, lineNumber: res.lineNumber, contactName: res.contactName })
         } catch (err) {
           const be = asBackend(err)
           prepareErrors.set(e.callRef, be)
@@ -652,7 +687,7 @@ export function createEngineCore(deps: EngineDeps): Engine {
         if (!res) return
         dispatchCall(e.callRef, {
           type: 'details', callRef: e.callRef, ...('callId' in target ? { callId: target.callId } : { attemptId: target.attemptId }),
-          detailsCallId: res.id, lineId: res.line_id, lineNumber: res.line_number, contactName: res.contact_name,
+          detailsCallId: res.id, lineId: res.lineId, lineNumber: res.lineNumber, contactName: res.contactName,
         })
       })
     },
@@ -683,17 +718,17 @@ export function createEngineCore(deps: EngineDeps): Engine {
         try {
           const t = await ensureTransport()
           const token = tokens.voiceToken()
-          if (!token || dialer.status === 'destroyed') return
+          // Stopped (e.g. the microphone was refused) or destroyed while the transport loaded: register nothing.
+          if (!token || engineDestroyed || !['starting', 'ready', 'refreshing', 'degraded'].includes(dialer.status)) return
           await t.register(token, { closeProtection: options.closeProtection, debugLog: options.debugLog })
           applyRingtone(t.audio, options.playIncomingRingtone)
-          emitDialer({ name: 'audio', playable: audio.playable() })
-          publishOutsideDrain()
         } catch (err) {
           log.warn('dialer.error', { code: 'connection_failed', source: 'register', error: err })
           dispatchDialer({ type: 'registrationFailed' })
         }
       })()
     },
+    'transport.unregister': () => transport?.unregister(),
     'transport.updateToken': () => {
       const token = tokens.voiceToken()
       if (token && transport) transport.updateToken(token)
@@ -723,9 +758,9 @@ export function createEngineCore(deps: EngineDeps): Engine {
       const cancel = registeredTimer(registry, (f, t) => scheduler.setTimeout(f, t), scope, () => {
         timers.delete(key)
         if (e.scope === 'dialer') {
-          dispatchDialer({ type: 'reregisterDue' })
+          dispatchDialer({ type: e.name === 'registrationStable' ? 'registrationStable' : 'reregisterDue' })
         } else {
-          dispatchCall(e.scope, { type: e.name as Exclude<TimerName, 'reregister'>, callRef: e.scope })
+          dispatchCall(e.scope, { type: e.name as Exclude<TimerName, 'reregister' | 'registrationStable'>, callRef: e.scope })
         }
       }, ms)
       timers.set(key, cancel)
@@ -758,8 +793,9 @@ export function createEngineCore(deps: EngineDeps): Engine {
   }
   const executor: EffectExecutor = createEffectExecutor(handlers, log)
 
-  // Load the voice transport early (in a browser) so start()'s click can resume its audio synchronously.
-  if (typeof window !== 'undefined') void ensureTransport().catch(() => {})
+  // Load the voice transport now, so start()'s click can create and resume its AudioContext synchronously
+  // (a Dialer only exists in a browser: browserPlatform() refuses anywhere else).
+  void ensureTransport().catch(() => {})
 
   const waitReady = (): Promise<void> => {
     if (dialer.status === 'ready' || dialer.status === 'refreshing') return Promise.resolve()
@@ -782,6 +818,8 @@ export function createEngineCore(deps: EngineDeps): Engine {
         dispatchDialer({ type: 'start' })
       }
       const ready = waitReady()
+      // The click may have created the shared AudioContext: watch it from now on.
+      watchAudio()
       const mic = await probe
       void unlocking.then(() => publishOutsideDrain())
       if (!mic.ok) {
@@ -792,7 +830,10 @@ export function createEngineCore(deps: EngineDeps): Engine {
         throw engineError('microphone_unavailable', err.message, { detail: mic.detail })
       }
       // A transport that loaded only now still gets its context resumed (best effort).
-      void ensureTransport().then(() => audio.unlock()).catch(() => {})
+      void ensureTransport().then(() => audio.unlock()).then(() => {
+        watchAudio()
+        publishOutsideDrain()
+      }).catch(() => {})
       await ready
     },
 
@@ -801,6 +842,8 @@ export function createEngineCore(deps: EngineDeps): Engine {
         return Promise.reject(invalid('Call dialer.start() first and wait for it.'))
       }
       if (activeEntry()) return Promise.reject(invalid('A call is already active on this dialer.'))
+      // The voice SDK's connect() silently ignores ringing calls (device.js connect): answer or ignore them first.
+      if ([...calls.values()].some((c) => c.model.status === 'incoming')) return Promise.reject(invalid('A call is ringing: accept() or ignore() it before placing a call.'))
       const callRef = newCallRef(platform.random)
       const idempotencyKey = opts.idempotencyKey ?? `ik_${newCallRef(platform.random).slice(2)}${newCallRef(platform.random).slice(2)}`
       const promise = new Promise<string>((resolve, reject) => pendingCalls.set(callRef, { resolve, reject }))
@@ -834,6 +877,7 @@ export function createEngineCore(deps: EngineDeps): Engine {
 
     async destroy() {
       if (dialer.status === 'destroyed') return
+      engineDestroyed = true
       destroyNow()
       tokens.dispose()
       registry.disposeAll()
@@ -843,16 +887,16 @@ export function createEngineCore(deps: EngineDeps): Engine {
     },
 
     async enableAudio() {
-      await audio.unlock()
+      const unlocking = audio.unlock()
+      watchAudio()
+      await unlocking
       publishOutsideDrain()
       return audio.playable()
     },
 
     async conversationLineFor(to) {
       try {
-        const r = await callsApi.linesFor(to)
-        const line = (l: { id: string; number: string } | null): DialerLine | null => (l ? { id: l.id, number: l.number } : null)
-        return { conversationLine: line(r.conversation_line), textingLine: line(r.texting_line), defaultLine: { id: r.default_line.id, number: r.default_line.number }, usable: r.usable, reason: r.reason }
+        return await callsApi.linesFor(to)
       } catch (err) {
         throw engineError(asBackend(err))
       }

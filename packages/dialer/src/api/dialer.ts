@@ -31,7 +31,16 @@ export type DialerEvents = {
   audio: [info: { readonly playable: boolean }]
   /** The same user's live calls changed. */
   liveCalls: [calls: readonly LiveCall[]]
-  /** A dialer warning started: `registration_lost`, `offline`, `audio_blocked`, `session_mismatch`, `input_device_lost`, `output_device_lost`, `destroy_while_ringing` (destroy() ended a ringing call's ring for everyone: create the Dialer once at the app root). */
+  /**
+   * A dialer warning started: `registration_lost`, `offline`, `audio_blocked`, `session_mismatch`,
+   * `input_device_lost`, `output_device_lost`, `destroy_while_ringing` (destroy() ended a ringing
+   * call's ring for everyone: create the Dialer once at the app root).
+   *
+   * `audio_blocked` fires at `ready` and at each `incoming` while the browser won't play audio: the
+   * ringtone is silent (calls still work, and answered audio still plays). It happens when `start()`
+   * ran before the voice engine loaded, or in a browser that needs a fresh click (Safari). Show an
+   * "Enable sound" button whose click calls `enableAudio()`.
+   */
   warning: [warning: string]
   /** A dialer warning ended. */
   warningCleared: [warning: string]
@@ -93,10 +102,21 @@ export class Dialer {
    * Call it from a click (the browser only allows audio after one).
    * Resolves when the dialer is ready.
    *
+   * Audio can only be unlocked inside the click if the voice engine has
+   * already loaded (it starts loading at `new Dialer()`). If `start()` runs
+   * before that, for example from a click right after the page loads, the
+   * unlock happens a moment later, outside the click, and some browsers
+   * (Safari) keep the ringtone silent. The dialer then fires the
+   * `audio_blocked` warning at `ready`: show an "Enable sound" button that
+   * calls `enableAudio()`.
+   *
    * @example
    * startButton.onclick = async () => {
    *   await dialer.start()
    * }
+   * dialer.on('warning', (w) => {
+   *   if (w === 'audio_blocked') enableSoundButton.hidden = false // its onclick: () => dialer.enableAudio()
+   * })
    */
   async start(): Promise<void> {
     try {

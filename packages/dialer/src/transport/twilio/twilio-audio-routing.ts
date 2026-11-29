@@ -1,6 +1,12 @@
 // AudioRoutingPort over Twilio: the SDK's shared AudioContext
 // (Device.audioContext, which the ringtone plays through and which the SDK
 // never resumes itself — lab L6) and the Device's AudioHelper.
+//
+// Device.audioContext is a static getter over Device._audioContext, which
+// 2.18.3 creates only in `new Device()` (device.js _getOrCreateAudioContext).
+// The Device is built after the token arrives, outside the click, so the
+// click creates the context itself through that private static (pinned by a
+// tripwire) and resumes it at once.
 
 import type { AudioContextStateName, AudioRoutingPort } from '../audio-routing.js'
 import type { TwilioDeviceLike, TwilioSdkLike } from './twilio-call.js'
@@ -14,6 +20,13 @@ export function createTwilioAudioRouting(sdk: TwilioSdkLike, device: () => Twili
       return sdk.Device.audioContext ?? null
     } catch {
       return null
+    }
+  }
+  const createContext = () => {
+    try {
+      return sdk.Device._getOrCreateAudioContext?.() ?? context()
+    } catch {
+      return context()
     }
   }
   const helper = () => device()?.audio ?? null
@@ -33,7 +46,8 @@ export function createTwilioAudioRouting(sdk: TwilioSdkLike, device: () => Twili
       return () => ctx.removeEventListener('statechange', fn)
     },
     async resumeAudioContext() {
-      const ctx = context()
+      // Synchronous part first (inside the click): create the shared context, then resume() it.
+      const ctx = createContext()
       if (ctx && typeof ctx.resume === 'function') await ctx.resume()
     },
     setIncomingSound(enabled) {

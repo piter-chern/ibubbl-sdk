@@ -1,0 +1,383 @@
+{
+  "_source": "imessage-platform-backend origin/main a6d2884 (PR #163 + #165 by-attempt / attempt_id end): app/routers/v1_dialer_tokens.py mint(), app/routers/dialer_embed.py voice_token / _sdk_prepared / lines_for (dialer_sdk_calls.LineChoice.preview) / live_calls / call_details / ring_outcome_here, app/services/dialer_session_service.py codes. One example per shape; values are fake.",
+  "mint": {
+    "token": "t_7f3c2a91d4e8.aZ9xQ2mN7pL4kR8sT1vW3yB6cD0eF5gH",
+    "session_id": "4f1d2c3b-5a6e-4d7f-8a9b-0c1d2e3f4a5b",
+    "expires_at": "2026-11-28T21:15:00Z",
+    "session_expires_at": "2026-11-29T05:00:00Z",
+    "lines": [
+      {
+        "id": "1b7a3f50-1111-4c2e-9d3a-6f0e8b2c1a01",
+        "number": "+19175550111"
+      },
+      {
+        "id": "1b7a3f50-2222-4c2e-9d3a-6f0e8b2c1a02",
+        "number": "+19175550122"
+      }
+    ],
+    "default_line_id": "1b7a3f50-1111-4c2e-9d3a-6f0e8b2c1a01",
+    "inbound": true,
+    "max_calls_per_token": 10,
+    "allowance": {
+      "mode": "enforce",
+      "resets_at": "2026-11-29T05:00:00Z",
+      "session": {
+        "calls_last_10_min": {
+          "used": 0,
+          "limit": 10
+        },
+        "at_once": {
+          "used": 0,
+          "limit": 1
+        }
+      },
+      "customer": {
+        "calls_today": {
+          "used": 3,
+          "limit": 100
+        },
+        "numbers_today": {
+          "used": 2,
+          "limit": 50
+        },
+        "at_once": {
+          "used": 0,
+          "limit": 1
+        },
+        "minutes_today": {
+          "used": 7,
+          "limit": null
+        }
+      },
+      "lines": [
+        {
+          "line_number": "+19175550111",
+          "state": "ok",
+          "calls_last_minute": {
+            "used": 0,
+            "limit": 5
+          },
+          "calls_last_hour": {
+            "used": 1,
+            "limit": 60
+          },
+          "calls_today": {
+            "used": 3,
+            "limit": 100
+          },
+          "numbers_today": {
+            "used": 2,
+            "limit": 50
+          },
+          "at_once": {
+            "used": 0,
+            "limit": 1
+          }
+        }
+      ]
+    }
+  },
+  "voice_token": {
+    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJncmFudHMiOnt9fQ.ZmFrZXNpZ25hdHVyZWZha2VzaWduYXR1cmU",
+    "identity": "customer_2b8e4a17-0000-4000-8000-000000000001",
+    "ttl_seconds": 600,
+    "expires_at": "2026-11-29T05:00:00Z",
+    "allowance": null
+  },
+  "prepare": {
+    "attempt_id": "5e0b0c8a-3333-4d7a-8a1e-2b9c0d4e5f60",
+    "line_id": "1b7a3f50-1111-4c2e-9d3a-6f0e8b2c1a01",
+    "line_number": "+19175550111",
+    "to": "+13475550100",
+    "contact_name": "Dana Contact",
+    "allowance": null
+  },
+  "lines_for": {
+    "line": {
+      "id": "1b7a3f50-2222-4c2e-9d3a-6f0e8b2c1a02",
+      "number": "+19175550122"
+    },
+    "usable": true,
+    "reason": null,
+    "candidate": null,
+    "conversation_line": {
+      "id": "1b7a3f50-2222-4c2e-9d3a-6f0e8b2c1a02",
+      "number": "+19175550122",
+      "allowed": true,
+      "usable": true
+    },
+    "texting_line": {
+      "id": "1b7a3f50-2222-4c2e-9d3a-6f0e8b2c1a02",
+      "number": "+19175550122",
+      "allowed": true,
+      "usable": true
+    },
+    "default_line": {
+      "id": "1b7a3f50-1111-4c2e-9d3a-6f0e8b2c1a01",
+      "number": "+19175550111",
+      "allowed": true,
+      "usable": true
+    }
+  },
+  "lines_for_refused": {
+    "line": null,
+    "usable": false,
+    "reason": "line_not_allowed",
+    "candidate": {
+      "id": "1b7a3f50-1111-4c2e-9d3a-6f0e8b2c1a01",
+      "number": "+19175550111"
+    },
+    "conversation_line": {
+      "id": "1b7a3f50-9999-4c2e-9d3a-6f0e8b2c1a09",
+      "number": null,
+      "allowed": false,
+      "usable": false
+    },
+    "texting_line": null,
+    "default_line": null
+  },
+  "call_details": {
+    "id": "0d1e2f30-4444-4b5c-8d6e-7f8091a2b3c4",
+    "direction": "inbound",
+    "line_id": "1b7a3f50-1111-4c2e-9d3a-6f0e8b2c1a01",
+    "line_number": "+19175550111",
+    "contact_name": "Casey Caller",
+    "status": "ringing"
+  },
+  "calls_live": {
+    "calls": [
+      {
+        "id": "0d1e2f30-5555-4b5c-8d6e-7f8091a2b3c5",
+        "direction": "inbound",
+        "line_number": "+19175550111",
+        "owned_here": false
+      },
+      {
+        "id": "0d1e2f30-6666-4b5c-8d6e-7f8091a2b3c6",
+        "direction": "outbound",
+        "line_number": null,
+        "owned_here": true
+      }
+    ]
+  },
+  "calls_live_empty": {
+    "calls": []
+  },
+  "outcomes": [
+    {
+      "outcome": "answered_elsewhere"
+    },
+    {
+      "outcome": "missed"
+    },
+    {
+      "outcome": "cancelled"
+    },
+    {
+      "outcome": "ringing"
+    },
+    {
+      "outcome": "answered_here"
+    }
+  ],
+  "errors": {
+    "token_expired": {
+      "status": 401,
+      "body": {
+        "detail": {
+          "error": "token_expired",
+          "message": "This dialer token has expired; get a new one."
+        }
+      }
+    },
+    "invalid_credential": {
+      "status": 401,
+      "body": {
+        "detail": {
+          "error": "invalid_credential",
+          "message": "Unknown dialer credential."
+        }
+      }
+    },
+    "session_ended": {
+      "status": 401,
+      "body": {
+        "detail": {
+          "error": "session_ended",
+          "message": "This dialer session has ended."
+        }
+      }
+    },
+    "origin_not_allowed": {
+      "status": 403,
+      "body": {
+        "detail": {
+          "error": "origin_not_allowed",
+          "message": "Origin not allowed."
+        }
+      }
+    },
+    "dialer_not_enabled": {
+      "status": 403,
+      "body": {
+        "detail": {
+          "error": "dialer_not_enabled",
+          "message": "Calling from a dialer is not enabled."
+        }
+      }
+    },
+    "line_not_allowed": {
+      "status": 422,
+      "body": {
+        "detail": {
+          "error": "line_not_allowed",
+          "message": "This dialer may not call from that line.",
+          "candidate": {
+            "id": "1b7a3f50-1111-4c2e-9d3a-6f0e8b2c1a01"
+          }
+        }
+      }
+    },
+    "line_unusable": {
+      "status": 422,
+      "body": {
+        "detail": {
+          "error": "line_unusable",
+          "message": "That line can't make calls right now (not active or not voice-enabled).",
+          "candidate": null
+        }
+      }
+    },
+    "number_suppressed": {
+      "status": 422,
+      "body": {
+        "detail": {
+          "error": "number_suppressed",
+          "message": "This contact opted out of calls."
+        }
+      }
+    },
+    "idempotency_key_used": {
+      "status": 409,
+      "body": {
+        "detail": {
+          "error": "idempotency_key_used",
+          "message": "This idempotency key already placed a call.",
+          "call_id": "0d1e2f30-7777-4b5c-8d6e-7f8091a2b3c7"
+        }
+      }
+    },
+    "idempotency_conflict": {
+      "status": 409,
+      "body": {
+        "detail": {
+          "error": "idempotency_conflict",
+          "message": "This idempotency key was used for a different request."
+        }
+      }
+    },
+    "session_mismatch": {
+      "status": 409,
+      "body": {
+        "detail": {
+          "error": "session_mismatch",
+          "message": "That session belongs to another user, key, line set or origin."
+        }
+      }
+    },
+    "token_call_limit": {
+      "status": 429,
+      "body": {
+        "detail": {
+          "error": "token_call_limit",
+          "message": "This dialer token used up its calls."
+        }
+      }
+    },
+    "call_limit_reached": {
+      "status": 429,
+      "body": {
+        "detail": {
+          "error": "call_limit_reached",
+          "message": "Call limit reached.",
+          "limit": "line.at_once",
+          "exceeded": 1,
+          "retry_in_s": 30,
+          "retry_at": "2026-11-28T21:01:30Z",
+          "allowance": null
+        }
+      }
+    },
+    "rate_limited": {
+      "status": 429,
+      "headers": {
+        "Retry-After": "20"
+      },
+      "body": {
+        "detail": {
+          "error": "rate_limited",
+          "message": "Too many token requests."
+        }
+      }
+    },
+    "call_limits_unavailable": {
+      "status": 503,
+      "body": {
+        "detail": {
+          "error": "call_limits_unavailable",
+          "message": "Calling limits can't be read right now."
+        }
+      }
+    },
+    "twilio_voice_not_configured": {
+      "status": 500,
+      "body": {
+        "detail": {
+          "error": "twilio_voice_not_configured",
+          "message": "Calling is not configured."
+        }
+      }
+    },
+    "by_attempt_not_found": {
+      "status": 404,
+      "body": {
+        "detail": {
+          "error": "not_found",
+          "message": "No call of this dialer's for that attempt yet."
+        }
+      }
+    }
+  },
+  "call_by_attempt": {
+    "id": "0d1e2f30-8888-4b5c-8d6e-7f8091a2b3c8",
+    "direction": "outbound",
+    "line_id": "1b7a3f50-1111-4c2e-9d3a-6f0e8b2c1a01",
+    "line_number": "+19175550111",
+    "contact_name": "Dana Contact",
+    "status": "ringing"
+  },
+  "calls_end": {
+    "by_call_id_inbound": {
+      "request": {
+        "call_id": "0d1e2f30-4444-4b5c-8d6e-7f8091a2b3c4"
+      },
+      "status": 204
+    },
+    "by_attempt_id_outbound": {
+      "request": {
+        "attempt_id": "5e0b0c8a-3333-4d7a-8a1e-2b9c0d4e5f60"
+      },
+      "status": 204
+    },
+    "attempt_not_placed_yet": {
+      "request": {
+        "attempt_id": "5e0b0c8a-3333-4d7a-8a1e-2b9c0d4e5f61"
+      },
+      "status": 204
+    },
+    "beacon_body": {
+      "credential": "t_7f3c2a91d4e8.aZ9xQ2mN7pL4kR8sT1vW3yB6cD0eF5gH",
+      "attempt_id": "5e0b0c8a-3333-4d7a-8a1e-2b9c0d4e5f60"
+    }
+  }
+}

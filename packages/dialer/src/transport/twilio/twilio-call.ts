@@ -6,9 +6,15 @@
 //     busy / no-answer / generic hangup code there is a close reason, not an
 //     error: the disconnect says cause busy / no_answer. Any other error in
 //     that order becomes the disconnect's cause 'failed' with its code.
+//   - a getUserMedia failure goes the other way: _disconnect() first (the
+//     PeerConnection's onclose emits 'disconnect' synchronously), then 'error'
+//     31401/31402 (call.js accept → getUserMedia catch). So a disconnect waits
+//     one microtask: an error in the same task becomes its cause.
 //   - an error NOT followed by a disconnect in the same task is reported once
 //     the emit is over, with `closed` = whether Twilio closed the call
 //     (afterCallError: 'end' vs give-up vs an answered call that goes on).
+//   - an ignored call's media is never "released": closing its media handler
+//     would play Twilio's disconnect sound (call.js mediaHandler.onclose).
 // Twilio codes become protocol codes here; nothing Twilio leaves this file.
 
 import { isCallOutcomeCode, warningName } from '@ibubbl/dialer-protocol'
@@ -47,6 +53,7 @@ export type TwilioDeviceLike = {
   on(event: string, listener: Listener): unknown
   removeListener(event: string, listener: Listener): unknown
   register(): Promise<void>
+  unregister(): Promise<void>
   updateToken(token: string): void
   connect(options: { params: Record<string, string> }): Promise<TwilioCallLike>
   destroy(): void
@@ -56,7 +63,12 @@ export type TwilioDeviceLike = {
 
 /** The slice of the SDK module the adapter uses. */
 export type TwilioSdkLike = {
-  Device: (new (token: string, options: Record<string, unknown>) => TwilioDeviceLike) & { readonly audioContext?: AudioContextLike | undefined; readonly version?: string }
+  Device: (new (token: string, options: Record<string, unknown>) => TwilioDeviceLike) & {
+    readonly audioContext?: AudioContextLike | undefined
+    /** Private in 2.18.3 (tripwire): creates the shared AudioContext if needed. */
+    readonly _getOrCreateAudioContext?: (() => AudioContextLike | undefined) | undefined
+    readonly version?: string
+  }
   Logger?: unknown
 }
 
@@ -100,6 +112,9 @@ export class TwilioCallHandle implements VoiceCallHandle {
   #pendingError: { code: number | null } | null = null
   #wantDisconnect = false
   #audioSeen = false
+  #ignored = false
+  /** A disconnect waiting one microtask for a same-task error (the getUserMedia order). */
+  #pendingDisconnect: { cause: DisconnectCause; code?: DialerErrorCode } | null = null
 
   constructor(direction: 'inbound' | 'outbound', remoteNumber: string, callId: string | null) {
     this.direction = direction
@@ -142,8 +157,14 @@ export class TwilioCallHandle implements VoiceCallHandle {
   #attach(call: TwilioCallLike) {
     this.#call = call
     const on = (event: string, fn: Listener) => {
-      call.on(event, fn)
-      this.#detach.push(() => call.removeListener(event, fn))
+      // While a disconnect waits its microtask, Twilio has closed the call: anything but its
+      // error (the getUserMedia order) is stale and dropped here, before the machine sees it.
+      const guarded: Listener = (...args) => {
+        if (this.#pendingDisconnect && event !== 'error' && event !== 'disconnect') return
+        fn(...args)
+      }
+      call.on(event, guarded)
+      this.#detach.push(() => call.removeListener(event, guarded))
     }
     on('ringing', (early) => this.#emit({ type: 'ringing', earlyMedia: early === true }))
     on('accept', () => {
@@ -172,8 +193,19 @@ export class TwilioCallHandle implements VoiceCallHandle {
         this.#emit({ type: 'audioArrived' })
       }
     })
-    on('error', (err) => {
-      const pending = { code: codeOf(err) }
+    on('error', (err) => this.#onError(codeOf(err)))
+    on('disconnect', () => this.#onDisconnect())
+  }
+
+  /** A Twilio error on this call (from the call itself, or call-scoped from the Device). */
+  #onError(code: number | null): void {
+    // After a disconnect in this same task (getUserMedia failed): the error is the close's cause.
+    if (this.#pendingDisconnect) {
+      if (this.#pendingDisconnect.cause !== 'failed') this.#pendingDisconnect = { cause: 'failed', code: mapTwilioError(code) }
+      return
+    }
+    {
+      const pending = { code }
       this.#pendingError = pending
       queueMicrotask(() => {
         if (this.#pendingError !== pending) return
@@ -181,23 +213,41 @@ export class TwilioCallHandle implements VoiceCallHandle {
         if (this.#ended) return
         this.#emit({ type: 'error', code: mapTwilioError(pending.code), closed: this.status() === 'closed' })
       })
-    })
-    on('disconnect', () => {
-      this.#ended = true
-      const pending = this.#pendingError
-      this.#pendingError = null
-      let cause: DisconnectCause = 'remote'
-      let code: DialerErrorCode | undefined
-      if (pending) {
-        if (isCallOutcomeCode(pending.code, this.direction, this.#opened)) {
-          cause = pending.code === 31486 ? 'busy' : 'no_answer'
-        } else {
-          cause = 'failed'
-          code = mapTwilioError(pending.code)
-        }
+    }
+  }
+
+  #onDisconnect(): void {
+    if (this.#ended && !this.#pendingDisconnect) {
+      // A duplicate disconnect: passed through (the call machine absorbs it).
+      this.#emit({ type: 'disconnected', cause: 'remote' })
+      return
+    }
+    if (this.#pendingDisconnect) return
+    this.#ended = true
+    const pending = this.#pendingError
+    this.#pendingError = null
+    let cause: DisconnectCause = 'remote'
+    let code: DialerErrorCode | undefined
+    if (pending) {
+      if (isCallOutcomeCode(pending.code, this.direction, this.#opened)) {
+        cause = pending.code === 31486 ? 'busy' : 'no_answer'
+      } else {
+        cause = 'failed'
+        code = mapTwilioError(pending.code)
       }
-      this.#emit(code ? { type: 'disconnected', cause, code } : { type: 'disconnected', cause })
+    }
+    const held: { cause: DisconnectCause; code?: DialerErrorCode } = code ? { cause, code } : { cause }
+    this.#pendingDisconnect = held
+    queueMicrotask(() => {
+      const out = this.#pendingDisconnect ?? held
+      this.#pendingDisconnect = null
+      this.#emit(out.code ? { type: 'disconnected', cause: out.cause, code: out.code } : { type: 'disconnected', cause: out.cause })
     })
+  }
+
+  /** A Device 'error' that names this call (device.js _onSignalingError emits it with the call). */
+  deviceError(code: number | null): void {
+    this.#onError(code)
   }
 
   status(): TransportCallStatus {
@@ -217,6 +267,7 @@ export class TwilioCallHandle implements VoiceCallHandle {
   }
 
   ignore(): void {
+    this.#ignored = true
     try {
       this.#call?.ignore()
     } catch {
@@ -253,7 +304,7 @@ export class TwilioCallHandle implements VoiceCallHandle {
   }
 
   releaseMedia(): void {
-    releaseSilentlyClosedCall(this.#call)
+    if (!this.#ignored) releaseSilentlyClosedCall(this.#call)
     for (const off of this.#detach.splice(0)) {
       try {
         off()

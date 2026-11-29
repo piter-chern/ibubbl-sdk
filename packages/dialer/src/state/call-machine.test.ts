@@ -33,6 +33,7 @@ function sample(type: CallEventType, m?: CallModel): CallEvent {
     case 'audioDeadline':
     case 'holdDeadline':
     case 'closeDeadline':
+    case 'acceptDeadline':
       return { type, ...id }
     case 'disconnected': return { type, cause: 'remote', ...id }
     case 'error': return { type, code: 'call_failed', closed: false, ...id }
@@ -370,6 +371,16 @@ describe('named races (plan §6A)', () => {
     expect(transitionCall(modelIn('incoming'), { type: 'teardown' }).state.closeReason).toBe('not_answered_here')
   })
 
+  test('review 5: accepting has a deadline; the answer cancels it', () => {
+    const acc = transitionCall(modelIn('incoming'), { type: 'accept' })
+    expect(acc.effects).toContainEqual({ kind: 'timer.start', scope: REF, name: 'acceptDeadline', ms: 15_000, jitter: false })
+    const late = transitionCall(acc.state, { type: 'acceptDeadline', callRef: REF })
+    expect(late.state.closeError?.code).toBe('connection_failed')
+    expect(kinds(late.effects)).toContain('transport.disconnect')
+    const answered = transitionCall(acc.state, { type: 'accepted', at: 1, callRef: REF })
+    expect(answered.effects[0]).toEqual({ kind: 'timer.cancel', scope: REF, name: 'acceptDeadline' })
+  })
+
   test('10. mute() / sendDigits() outside open → invalid_state, no effect', () => {
     for (const s of CALL_STATUSES) {
       if (s === 'open') continue
@@ -518,6 +529,9 @@ describe('flows', () => {
 
   test('endTarget and reasonFor', () => {
     expect(endTarget({ ...modelIn('open'), callId: null, attemptId: 'att_1' })).toEqual({ attemptId: 'att_1' })
+    // Backend #165: {call_id} ends inbound calls only, so an outbound call ends by its attempt even once its id is known.
+    expect(endTarget({ ...modelIn('open'), callId: 'call_out', attemptId: 'att_1' })).toEqual({ attemptId: 'att_1' })
+    expect(endTarget({ ...modelIn('open', 'inbound'), callId: 'call_in' })).toEqual({ callId: 'call_in' })
     expect(endTarget({ ...modelIn('open', 'inbound'), callId: null })).toBeNull()
     expect(reasonFor(modelIn('open'), 'failed')).toEqual({ reason: 'failed', error: { code: 'call_failed', retryable: true } })
     expect(reasonFor(modelIn('open'), 'busy').reason).toBe('completed')

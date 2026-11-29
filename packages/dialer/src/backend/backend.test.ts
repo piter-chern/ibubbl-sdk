@@ -166,6 +166,12 @@ describe('the timeout table, one test per entry', () => {
     await expect(p).resolves.toBe('unknown')
     r.backend.outcome = 'missed'
     await expect(r.api.outcome('c2', 'call:y')).resolves.toBe('missed')
+    // answered_here (this session's own claim) is "ask again", then unknown.
+    r.backend.outcomeOverride = { outcome: 'answered_here' }
+    const own = r.api.outcome('c4', 'call:w')
+    await r.scheduler.advance(3_000)
+    await expect(own).resolves.toBe('unknown')
+    r.backend.outcomeOverride = null
     r.fetch.route('GET /calls/*/outcome', () => 'hang')
     const hung = r.api.outcome('c3', 'call:z')
     await r.scheduler.advance(3_000)
@@ -270,11 +276,54 @@ describe('token manager', () => {
     expect(plain.events[0]).toMatchObject({ type: 'failed', fatal: false, error: expect.objectContaining({ code: 'token_unavailable' }) })
   })
 
-  test('a provider answer that is not a dialer token is unknown_error (fatal)', async () => {
+  test('review 2: a provider answer that is not a dialer token is a RETRYABLE token_unavailable (never fatal)', async () => {
     const { r, m, events } = tm({ provider: () => Promise.resolve({ nope: true } as never) })
     m.start()
     await r.scheduler.advance(0)
-    expect(events[0]).toMatchObject({ type: 'failed', fatal: true, error: expect.objectContaining({ code: 'unknown_error' }) })
+    expect(events[0]).toMatchObject({ type: 'failed', fatal: false, retryInMs: 5_000, error: expect.objectContaining({ code: 'token_unavailable' }) })
+  })
+
+  test('review 2: a /token answer without a usable token is retryable too', async () => {
+    const { r, m, events } = tm()
+    r.backend.tokenQueue.push({ status: 200, body: { identity: 'x' } })
+    m.start()
+    await r.scheduler.advance(0)
+    expect(events.find((e) => e.type === 'failed')).toMatchObject({ fatal: false, error: expect.objectContaining({ code: 'token_unavailable' }) })
+    await r.scheduler.advance(6_000)
+    expect(m.voiceToken()).toMatch(/^eyJ/)
+  })
+
+  test('401 token_expired on /token mints a new dialer token and retries (not a session end)', async () => {
+    const { r, m, events } = tm()
+    m.start()
+    await r.scheduler.advance(0)
+    r.backend.tokenQueue.push({ status: 401, body: { detail: { error: 'token_expired', message: 'expired' } } })
+    m.refresh('rejected')
+    await r.scheduler.advance(6_000)
+    expect(events.some((e) => e.type === 'failed' && e.fatal)).toBe(false)
+    expect(r.backend.mints).toBe(2)
+    expect(r.backend.voiceTokens).toBe(2)
+  })
+
+  test('the voice token is refreshed from ttl_seconds, not from expires_at (the session\'s end)', async () => {
+    const { r, m } = tm()
+    m.start()
+    await r.scheduler.advance(0)
+    await r.scheduler.advance(6.6 * 60_000)
+    expect(r.backend.voiceTokens).toBe(2)
+  })
+
+  test('review 6: paused (dialer stopped) → no refresh at all until start() again', async () => {
+    const { r, m } = tm()
+    m.start()
+    await r.scheduler.advance(0)
+    m.pause()
+    m.refresh('rejected')
+    await r.scheduler.advance(60 * 60_000)
+    expect([r.backend.mints, r.backend.voiceTokens]).toEqual([1, 1])
+    m.start()
+    await r.scheduler.advance(0)
+    expect(r.backend.voiceTokens).toBe(2)
   })
 
   test('a 429 waits at least a minute (or Retry-After)', async () => {

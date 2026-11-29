@@ -11,5 +11,5 @@ export { AudioBlockedError, CallLimitReachedError, CallOwnedElsewhereError, Dial
 export type { DialerLogEntry, DialerLogger, DialerLogLevel, DialerOptions, TokenRequest, TokenResponse } from './api/options.js'
 export type {
   AudioDevice, AudioDevices, CallAllowance, CallDirection, CallSnapshot, CallState, CloseReason, DialerErrorCode, DialerLine,
-  DialerSnapshot, DialerStatus, LinePreview, LiveCall,
+  DialerSnapshot, DialerStatus, LinePreview, LiveCall, PreviewLine,
 } from './api/snapshot.js'

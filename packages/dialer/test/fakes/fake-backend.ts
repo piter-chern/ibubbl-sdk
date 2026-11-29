@@ -1,7 +1,9 @@
 // A fake iBubbl backend on the fake fetch, plus a fake tokenProvider. Every
-// route answers like the PR-1 placeholders in src/backend/types.ts.
+// answer is built from test/fixtures/backend-pr1.json (the shapes merged in
+// backend PR-1, 968ad46), so the engine tests run on the real contract.
 
 import type { CallAllowance, MintTokenResponse } from '@ibubbl/dialer-protocol'
+import fixture from '../fixtures/backend-pr1.json'
 import type { FakeFetch, FakeResponse, FakeScheduler } from './fake-platform.js'
 
 /** A JWT-shaped fake voice token (the redaction test looks for it). */
@@ -30,6 +32,7 @@ export class FakeBackend {
   readonly prepareQueue: (FakeResponse | 'network-error' | 'hang')[] = []
   readonly tokenQueue: (FakeResponse | 'network-error')[] = []
   outcome: 'answered_elsewhere' | 'missed' | 'cancelled' | 'ringing' | 'unknown' = 'answered_elsewhere'
+  outcomeOverride: unknown = null
   live: { id: string; direction: 'inbound' | 'outbound'; line_number: string | null; owned_here: boolean }[] = []
   sessionId = 'sess_1'
   maxCalls = 10
@@ -44,20 +47,26 @@ export class FakeBackend {
       if (next) return next
       const b = body as { to: string; line_id?: string }
       this.attemptSeq += 1
-      return { status: 200, body: { attempt_id: `att_${this.attemptSeq}`, line_id: b.line_id ?? 'line_1', line_number: '+19175550111', to: b.to, contact_name: 'Dana Contact', allowance: allowance() } }
+      return { status: 200, body: { ...fixture.prepare, attempt_id: `att_${this.attemptSeq}`, line_id: b.line_id ?? 'line_1', to: b.to, allowance: allowance() } }
     })
-    fetch.route('POST /lines/for', () => ({ status: 200, body: { conversation_line: { id: 'line_2', number: '+19175550122' }, texting_line: null, default_line: { id: 'line_1', number: '+19175550111' }, usable: true, reason: null } }))
-    fetch.route('GET /calls/live', () => ({ status: 200, body: { data: this.live } }))
-    fetch.route('GET /calls/by-attempt/*', () => ({ status: 200, body: { id: 'call_out_1', direction: 'outbound', line_id: 'line_1', line_number: '+19175550111', contact_name: 'Dana Contact', status: 'ringing' } }))
-    fetch.route('GET /calls/*/outcome', () => ({ status: 200, body: { outcome: this.outcome } }))
-    fetch.route('GET /calls/*', (_b, path) => ({ status: 200, body: { id: path.split('/')[2] ?? '', direction: 'inbound', line_id: 'line_1', line_number: '+19175550111', contact_name: 'Casey Caller', status: 'ringing' } }))
+    fetch.route('POST /lines/for', () => ({ status: 200, body: fixture.lines_for }))
+    fetch.route('GET /calls/live', () => ({ status: 200, body: { calls: this.live } }))
+    fetch.route('GET /calls/by-attempt/*', () => ({ status: 200, body: { ...fixture.call_by_attempt, id: 'call_out_1' } }))
+    fetch.route('GET /calls/*/outcome', () => ({ status: 200, body: this.outcomeOverride ?? { outcome: this.outcome } }))
+    fetch.route('GET /calls/*', (_b, path) => ({ status: 200, body: { ...fixture.call_details, id: path.split('/')[2] ?? '', line_id: 'line_1' } }))
     fetch.route('POST /calls/*/answered', () => ({ status: 204 }))
-    fetch.route('POST /calls/end', () => ({ status: 204 }))
+    // #165: {call_id} ends an inbound call, {attempt_id} an outbound one (204 even before the call exists).
+    fetch.route('POST /calls/end', (body) => {
+      const b = body as Record<string, unknown>
+      const keys = Object.keys(b).filter((k) => k === 'call_id' || k === 'attempt_id' || k === 'call_sid')
+      return keys.length === 1 ? { status: fixture.calls_end.by_attempt_id_outbound.status } : { status: 404, body: fixture.errors.by_attempt_not_found.body }
+    })
   }
 
   #voice(): FakeResponse {
     this.voiceTokens += 1
-    return { status: 200, body: { token: fakeJwt(this.voiceTokens), identity: 'customer_x', ttl_seconds: this.voiceTtlS, expires_at: new Date(this.scheduler.now + this.voiceTtlS * 1000).toISOString(), allowance: allowance() } }
+    // Like the backend: expires_at is the SESSION's expiry (hours away); the JWT itself lives ttl_seconds.
+    return { status: 200, body: { ...fixture.voice_token, token: fakeJwt(this.voiceTokens), ttl_seconds: this.voiceTtlS, expires_at: new Date(this.scheduler.now + 8 * 3_600_000).toISOString(), allowance: allowance() } }
   }
 
   /** The tokenProvider an app would pass. */
@@ -68,9 +77,11 @@ export class FakeBackend {
     if (failure !== undefined) throw failure
     this.mints += 1
     return {
+      ...fixture.mint,
       token: `t_tok${this.mints}abcdef.s3cretS3cretS3cret${this.mints}`,
       session_id: this.sessionId,
       expires_at: new Date(this.scheduler.now + this.credentialTtlMs).toISOString(),
+      session_expires_at: new Date(this.scheduler.now + 8 * 3_600_000).toISOString(),
       lines: [{ id: 'line_1', number: '+19175550111' }, { id: 'line_2', number: '+19175550122' }],
       default_line_id: 'line_1',
       inbound: true,

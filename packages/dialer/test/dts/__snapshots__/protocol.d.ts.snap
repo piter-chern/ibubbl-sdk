@@ -283,6 +283,10 @@ declare const DIALER_ERRORS: {
     readonly token_call_limit: {
         readonly retryable: true;
     };
+    /** The dialer token expired or was released: the SDK gets a new one through your tokenProvider. */
+    readonly token_expired: {
+        readonly retryable: true;
+    };
     /** A line id the session asked for does not exist on the account. */
     readonly line_not_found: {
         readonly retryable: false;
@@ -633,6 +637,8 @@ type MintTokenResponse = {
     session_id: string;
     /** When `token` expires (ISO 8601). */
     expires_at: string;
+    /** When the session itself ends (ISO 8601). */
+    session_expires_at?: string;
     lines: DialerLine[];
     default_line_id: string;
     inbound: boolean;

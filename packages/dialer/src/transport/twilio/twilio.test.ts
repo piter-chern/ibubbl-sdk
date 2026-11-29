@@ -37,8 +37,20 @@ class FakeTwilioCall extends EventEmitter implements TwilioCallLike {
   status() { return this._status }
 }
 
+type FakeCtx = { state: string; resume(): Promise<void>; addEventListener(t: string, f: () => void): void; removeEventListener(t: string, f: () => void): void }
+
+/** Like 2.18.3's Device: `audioContext` is a static getter over `_audioContext`, which only
+ *  `_getOrCreateAudioContext()` creates — and the constructor calls it (device.js 34-36, 92-101, 504). */
 class FakeDevice extends EventEmitter {
-  static audioContext: { state: string; resume(): Promise<void>; addEventListener(t: string, f: () => void): void; removeEventListener(t: string, f: () => void): void } | undefined
+  static _audioContext: FakeCtx | undefined
+  static _makeContext: (() => FakeCtx) | null = null
+  static get audioContext(): FakeCtx | undefined {
+    return FakeDevice._audioContext
+  }
+  static _getOrCreateAudioContext(): FakeCtx | undefined {
+    if (!FakeDevice._audioContext && FakeDevice._makeContext) FakeDevice._audioContext = FakeDevice._makeContext()
+    return FakeDevice._audioContext
+  }
   static instances: FakeDevice[] = []
   state = 'unregistered'
   tokens: string[] = []
@@ -53,12 +65,30 @@ class FakeDevice extends EventEmitter {
     setInputDevice(id: string) { this.inputDevice = { deviceId: id }; return Promise.resolve() },
     speakerDevices: { ids: new Set([{ deviceId: 'default' }]), set(id: string | string[]) { this.ids = new Set([{ deviceId: String(id) }]); return Promise.resolve() }, get() { return this.ids } },
   }
+  registerCalls = 0
   constructor(token: string, readonly options: Record<string, unknown>) {
     super()
     this.tokens.push(token)
     FakeDevice.instances.push(this)
+    FakeDevice._getOrCreateAudioContext()
   }
-  register() { this.state = 'registered'; this.emit('registered'); return Promise.resolve() }
+  register() {
+    // Like 2.18.3: register() throws unless unregistered (device.js register).
+    if (this.state !== 'unregistered') return Promise.reject(new Error(`InvalidStateError: ${this.state}`))
+    this.registerCalls += 1
+    this.state = 'registered'
+    this.emit('registered')
+    return Promise.resolve()
+  }
+  unregisterCalls = 0
+  unregister() {
+    // Like 2.18.3: unregister() throws unless registered (device.js unregister).
+    if (this.state !== 'registered') return Promise.reject(new Error(`InvalidStateError: ${this.state}`))
+    this.unregisterCalls += 1
+    this.state = 'unregistered'
+    this.emit('unregistered')
+    return Promise.resolve()
+  }
   updateToken(t: string) { this.tokens.push(t) }
   connect(o: { params: Record<string, string> }) {
     this.connected.push(o)
@@ -76,7 +106,8 @@ function fakeSdk(): TwilioSdkLike & { Logger: { methodFactory: (...a: unknown[])
     ctx.dispatchEvent(new Event('statechange'))
     return Promise.resolve()
   }
-  FakeDevice.audioContext = ctx
+  FakeDevice._audioContext = undefined
+  FakeDevice._makeContext = () => ctx
   const Logger = {
     lines: [] as unknown[][],
     methodFactory(name: unknown) {
@@ -132,7 +163,7 @@ describe('device', () => {
     await t.register('jwt2', { closeProtection: true, debugLog: false })
     t.updateToken('jwt3')
     expect(device.tokens).toEqual(['jwt1', 'jwt2', 'jwt3'])
-    expect(events.map((e) => e.type)).toEqual(['registered'])
+    expect(events.map((e) => e.type)).toEqual(['deviceCreated', 'registered'])
     t.destroy()
     expect(device.destroyed).toBe(true)
     t.updateToken('after')
@@ -148,7 +179,7 @@ describe('device', () => {
     device.emit('error', { code: 31005 })
     device.emit('error', { code: 99999 })
     device.emit('error', null)
-    expect(events.slice(1)).toEqual([
+    expect(events.slice(2)).toEqual([
       { type: 'registering' }, { type: 'unregistered' }, { type: 'tokenWillExpire' },
       ...[...TOKEN_DEAD_CODES].map(() => ({ type: 'tokenRejected' })),
       { type: 'deviceError', code: 'connection_failed' }, { type: 'deviceError', code: 'unknown_error' }, { type: 'deviceError', code: 'unknown_error' },
@@ -231,10 +262,122 @@ describe('device', () => {
     expect([t.audio.setIncomingSound(true), t.audio.selectedInputDevice(), t.audio.selectedOutputDevice(), t.audio.isOutputSelectionSupported()]).toEqual([false, null, null, false])
     await expect(t.audio.setInputDevice('x')).rejects.toThrow()
     await expect(t.audio.setOutputDevice('x')).rejects.toThrow()
-    FakeDevice.audioContext = undefined
+    FakeDevice._audioContext = undefined
+    FakeDevice._makeContext = null
     expect(t.audio.audioContextState()).toBe('unavailable')
     expect(t.audio.onAudioContextStateChange(() => {})).toBeTypeOf('function')
     await t.audio.resumeAudioContext()
+  })
+})
+
+describe('review fixes (adapter)', () => {
+  test('1: before any Device the shared AudioContext does not exist; resumeAudioContext() creates and resumes it synchronously', async () => {
+    const sdk = fakeSdk()
+    const t = await createTwilioVoiceTransport({ log: silentLog, registry: new DisposalRegistry(), loadSdk: () => Promise.resolve(sdk), now: () => 0 })
+    expect(FakeDevice.audioContext).toBeUndefined()
+    expect(t.audio.audioContextState()).toBe('unavailable')
+    expect(t.audio.onAudioContextStateChange(() => {})).toBeTypeOf('function')
+    void t.audio.resumeAudioContext()
+    // No await: the click created the context and resume() already ran.
+    expect(FakeDevice.audioContext).toBeDefined()
+    expect(t.audio.audioContextState()).toBe('running')
+    expect(FakeDevice.instances).toHaveLength(0)
+  })
+
+  test('3 / 11: register() announces the new Device (deviceCreated) before it registers', async () => {
+    const sdk = fakeSdk()
+    const t = await createTwilioVoiceTransport({ log: silentLog, registry: new DisposalRegistry(), loadSdk: () => Promise.resolve(sdk), now: () => 0 })
+    const seen: string[] = []
+    t.on((e) => seen.push(e.type))
+    const p = t.register('jwt', { closeProtection: true, debugLog: false })
+    expect(seen[0]).toBe('deviceCreated')
+    expect(t.audio.audioContextState()).toBe('suspended')
+    await p
+    expect(seen).toEqual(['deviceCreated', 'registered'])
+  })
+
+  test('4: getUserMedia failure — disconnect BEFORE error 31401 (call.js 895-901) closes failed with microphone_unavailable', async () => {
+    const call = new FakeTwilioCall({ From: '+13475550100' }, new Map([['callId', 'call_m']]))
+    const handle = TwilioCallHandle.incoming(call)
+    const p = pipeline(handle, startInboundCall({ callRef: 'c_00000000000000bb', from: '+13475550100', callId: 'call_m' }))
+    p.command({ type: 'accept' })
+    call._status = 'closed'
+    call.emit('disconnect', call)
+    call.emit('error', { code: 31401 })
+    await tick()
+    expect(p.model().closeReason).toBe('failed')
+    expect(p.model().closeError).toEqual({ code: 'microphone_unavailable', retryable: false })
+    expect(p.publicEvents().filter((e) => e === 'closed')).toHaveLength(1)
+    expect(p.publicEvents()).toContain('error')
+  })
+
+  test('4: a plain disconnect with no error after it still closes as the remote end (one microtask later)', async () => {
+    const call = new FakeTwilioCall()
+    const handle = TwilioCallHandle.incoming(call)
+    const seen: TransportCallEvent[] = []
+    handle.on((e) => seen.push(e))
+    call.emit('disconnect', call)
+    expect(seen).toEqual([])
+    await tick()
+    expect(seen).toEqual([{ type: 'disconnected', cause: 'remote' }])
+  })
+
+  test('7: an ignored call\'s media is not "released" (that would play Twilio\'s disconnect sound)', () => {
+    const call = new FakeTwilioCall({ From: '+1' })
+    const handle = TwilioCallHandle.incoming(call)
+    handle.ignore()
+    handle.releaseMedia()
+    expect(call._mediaHandler.closes).toBe(0)
+  })
+
+  test('8: no register() while the Device is registering or registered (2.18.3 throws InvalidStateError)', async () => {
+    const { t, device } = await transport()
+    expect(device.registerCalls).toBe(1)
+    device.state = 'registering'
+    await expect(t.register('jwt2', { closeProtection: true, debugLog: false })).resolves.toBeUndefined()
+    device.state = 'registered'
+    await t.register('jwt3', { closeProtection: true, debugLog: false })
+    device.state = 'unregistered'
+    await t.register('jwt4', { closeProtection: true, debugLog: false })
+    expect(device.registerCalls).toBe(2)
+  })
+
+  test('follow-up 1: unregister() leaves the shared ring only when registered, and never throws', async () => {
+    const { t, device, events } = await transport()
+    t.unregister()
+    expect(device.unregisterCalls).toBe(1)
+    expect(events.slice(-1)).toEqual([{ type: 'unregistered' }])
+    t.unregister()
+    expect(device.unregisterCalls).toBe(1)
+    t.destroy()
+    expect(() => t.unregister()).not.toThrow()
+  })
+
+  test('9: a Device error that names a call goes to that call, not to the device', async () => {
+    const { device, events } = await transport()
+    const call = new FakeTwilioCall({ From: '+1' }, new Map([['callId', 'c']]))
+    device.emit('incoming', call)
+    const incoming = events.find((e) => e.type === 'incoming')
+    if (incoming?.type !== 'incoming') throw new Error('no incoming')
+    const seen: TransportCallEvent[] = []
+    incoming.call.on((e) => seen.push(e))
+    device.emit('error', { code: 31005 }, call)
+    await tick()
+    expect(seen).toEqual([{ type: 'error', code: 'connection_failed', closed: false }])
+    expect(events.some((e) => e.type === 'deviceError')).toBe(false)
+    const { t: t2, device: d2, events: e2 } = await transport()
+    const out = new FakeTwilioCall()
+    out._status = 'connecting'
+    d2.nextCall = Promise.resolve(out)
+    const h = t2.connect({ attemptId: 'a', to: '+1' })
+    await tick()
+    const outSeen: TransportCallEvent[] = []
+    h.on((e) => outSeen.push(e))
+    d2.emit('error', { code: 31009 }, out)
+    d2.emit('error', { code: 31009 }, new FakeTwilioCall())
+    await tick()
+    expect(outSeen).toEqual([{ type: 'error', code: 'connection_failed', closed: false }])
+    expect(e2.filter((e) => e.type === 'deviceError')).toHaveLength(1)
   })
 })
 
@@ -278,7 +421,8 @@ describe('calls: Twilio events through the adapter into the call machine', () =>
     call.emit('reject')
     call.emit('disconnect', call)
     call.emit('disconnect', call)
-    // after closed
+    await tick()
+    // after closed (the disconnect was delivered)
     for (const ev of ['ringing', 'accept', 'reconnecting', 'reconnected', 'cancel', 'reject', 'disconnect', 'transportClose']) call.emit(ev, call)
     call.emit('error', { code: 31005 })
     await tick()

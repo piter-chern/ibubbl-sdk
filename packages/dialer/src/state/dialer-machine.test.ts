@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
-  DESTROY_WHILE_RINGING, DIALER_EVENT_TYPES, DIALER_STATUSES, DIALER_TABLE, DIALER_USER_EVENTS, INITIAL_DIALER, OFFLINE, REGISTRATION_LOST, transitionDialer,
+  DESTROY_WHILE_RINGING, REGISTRATION_STABLE_MS, DIALER_EVENT_TYPES, DIALER_STATUSES, DIALER_TABLE, DIALER_USER_EVENTS, INITIAL_DIALER, OFFLINE, REGISTRATION_LOST, transitionDialer,
 } from './dialer-machine.js'
 import type { DialerEvent, DialerEventType, DialerModel, DialerStatus } from './dialer-machine.js'
 import type { Effect } from './effects.js'
@@ -8,7 +8,7 @@ import { EFFECT_KINDS, pageCloseOrder } from './effects.js'
 
 function sample(type: DialerEventType): DialerEvent {
   switch (type) {
-    case 'refreshFailed': return { type, error: { code: 'token_unavailable', retryable: true }, fatal: false, retryInMs: 5_000 }
+    case 'refreshFailed': return { type, error: { code: 'token_unavailable', retryable: true }, fatal: false, retryInMs: 5_000, callLive: false }
     case 'startFailed': return { type, error: { code: 'microphone_unavailable', retryable: false } }
     case 'destroy': return { type, ringing: [] }
     default: return { type }
@@ -87,7 +87,7 @@ describe('lifecycle', () => {
 
   test('a fatal refresh failure stops the dialer and tears down the device', () => {
     for (const s of ['starting', 'ready', 'refreshing', 'degraded'] as const) {
-      const r = transitionDialer(modelIn(s), { type: 'refreshFailed', error: { code: 'session_ended', retryable: false }, fatal: true, retryInMs: null })
+      const r = transitionDialer(modelIn(s), { type: 'refreshFailed', error: { code: 'session_ended', retryable: false }, fatal: true, retryInMs: null, callLive: false })
       expect(r.state.status, s).toBe('stopped')
       expect(kinds(r.effects)).toEqual(['transport.destroy', 'emit:error'])
     }
@@ -127,11 +127,40 @@ describe('R7-1: destroy while a call is in incoming', () => {
   })
 })
 
+describe('review 2: a fatal stop with a live call defers the device teardown to the call\'s end', () => {
+  test('stopped + error now, transport.destroy only on callsEnded', () => {
+    const r = run(modelIn('ready'), [
+      { type: 'refreshFailed', error: { code: 'session_ended', retryable: false }, fatal: true, retryInMs: null, callLive: true },
+      { type: 'callsEnded' },
+      { type: 'callsEnded' },
+    ])
+    expect(kinds(r.effects)).toEqual(['transport.unregister', 'emit:error', 'transport.destroy'])
+    expect(r.m.registered).toBe(false)
+    expect(r.outcomes[2]).toBe('ignored')
+    expect(r.m.status).toBe('stopped')
+    expect(transitionDialer(modelIn('ready'), { type: 'callsEnded' }).outcome).toBe('ignored')
+  })
+})
+
+describe('review 8: registrationStable', () => {
+  test('a re-register that held re-arms the automatic try; a drop before it cancels the timer', () => {
+    const r = run(modelIn('ready'), [{ type: 'unregistered' }, { type: 'reregisterDue' }, { type: 'registered' }])
+    expect(r.effects.slice(-1)).toEqual([{ kind: 'timer.start', scope: 'dialer', name: 'registrationStable', ms: REGISTRATION_STABLE_MS, jitter: false }])
+    expect(transitionDialer(r.m, { type: 'registrationStable' }).state.reregisterUsed).toBe(false)
+    const dropped = transitionDialer(r.m, { type: 'unregistered' })
+    expect(kinds(dropped.effects)).toEqual(['timer.cancel', 'emit:warning'])
+    expect(transitionDialer(dropped.state, { type: 'registrationStable' }).outcome).toBe('ignored')
+    expect(transitionDialer(modelIn('ready'), { type: 'registrationStable' }).outcome).toBe('ignored')
+    const offline = run(modelIn('ready'), [{ type: 'offline' }, { type: 'unregistered' }, { type: 'reregisterDue' }, { type: 'registered' }])
+    expect(kinds(offline.effects).slice(-1)).toEqual(['timer.start'])
+  })
+})
+
 describe('no re-register loop', () => {
   test('two unregistered → exactly one re-register, then degraded + registration_lost', () => {
     const r = run(modelIn('ready'), [{ type: 'unregistered' }, { type: 'reregisterDue' }, { type: 'unregistered' }, { type: 'reregisterDue' }])
     expect(kinds(r.effects).filter((k) => k === 'transport.register')).toHaveLength(1)
-    expect(kinds(r.effects)).toEqual(['timer.start', 'transport.register', 'emit:warning'])
+    expect(kinds(r.effects)).toEqual(['timer.start', 'transport.register', 'timer.cancel', 'emit:warning'])
     expect(r.m.status).toBe('degraded')
     expect(r.m.warnings).toEqual([REGISTRATION_LOST])
     expect(r.effects[0]).toMatchObject({ kind: 'timer.start', name: 'reregister', jitter: true })

@@ -13,6 +13,7 @@
 import {
   createTokenRenewal, DIALER_ERRORS, isDialerErrorCode, isMintTokenResponse, jittered, refreshTokenWithRetry, readAllowance,
 } from '@ibubbl/dialer-protocol'
+import type { TokenRenewal } from '@ibubbl/dialer-protocol'
 import type { CallAllowance, DialerLine, MintTokenResponse, TokenRequestReason } from '@ibubbl/dialer-protocol'
 import type { Log } from '../log/logger.js'
 import { DIALER_SCOPE, registeredTimer } from '../platform/disposables.js'
@@ -21,7 +22,8 @@ import type { Cancel, Clock, KeyValueStorage, Scheduler } from '../platform/port
 import type { Http } from './http.js'
 import { TIMEOUTS } from './timeouts.js'
 import { BackendError } from './types.js'
-import type { TokenProvider, VoiceTokenResponse } from './types.js'
+import type { TokenProvider } from './types.js'
+import { readVoiceToken } from './wire-readers.js'
 
 /** The session the credential belongs to. */
 export type SessionInfo = {
@@ -57,8 +59,12 @@ export type TokenManager = {
   sessionId(): string | null
   /** A live call ended: adopt a session held back by a mismatch. */
   callEnded(): void
-  /** The /token/release beacon was sent: the credential is dead now. */
+  /** The /token/release beacon was sent (or a call said token_expired): the next use mints first. */
   markReleased(): void
+  /** The dialer stopped: no refresh runs until start() again. */
+  pause(): void
+  /** The session ended (or isn't ours): the next start() mints without offering it (memory and storage). */
+  forgetSession(): void
   dispose(): void
 }
 
@@ -160,7 +166,8 @@ export function createTokenManager(deps: {
     } catch (err) {
       throw asBackendError(err)
     }
-    if (!isMintTokenResponse(minted)) throw new BackendError('unknown_error', 'The token provider returned something that is not a dialer token.')
+    // Retryable: a proxy or a server hiccup must never stop the dialer (or end a live call).
+    if (!isMintTokenResponse(minted)) throw new BackendError('token_unavailable', 'The token provider returned something that is not a dialer token.')
     forceMint = false
     adopt(minted)
   }
@@ -176,14 +183,19 @@ export function createTokenManager(deps: {
     nextReason = 'refresh'
     const c = cred
     if (!c) throw new BackendError('session_ended', 'No dialer credential.')
-    const res = await deps.http.request<VoiceTokenResponse>('token', '/token', { method: 'POST', body: {}, credential: c.token, kind: 'token' })
-    if (!res || typeof res.token !== 'string' || !res.token) throw new BackendError('unknown_error', 'iBubbl returned no voice token.')
+    let raw: unknown
+    try {
+      raw = await deps.http.request<unknown>('token', '/token', { method: 'POST', body: {}, credential: c.token, kind: 'token' })
+    } catch (err) {
+      // 401 token_expired: the dialer token expired or was released; the next attempt mints first.
+      if (err instanceof BackendError && err.code === 'token_expired') forceMint = true
+      throw err
+    }
     const now = clock.now()
-    const exp = res.expires_at ? Date.parse(res.expires_at) : Number.NaN
-    voice = { token: res.token, fetchedAt: now, expiresAt: Number.isFinite(exp) ? exp : now + Math.max(60, res.ttl_seconds) * 1000 }
-    const allowance = readAllowance(res.allowance)
-    if (allowance) emit({ type: 'allowance', allowance })
-    return res.token
+    const v = readVoiceToken(raw, now)
+    voice = { token: v.token, fetchedAt: now, expiresAt: v.expiresAt }
+    if (v.allowance) emit({ type: 'allowance', allowance: v.allowance })
+    return v.token
   }
 
   const schedule = () => {
@@ -204,7 +216,10 @@ export function createTokenManager(deps: {
     }, wait)
   }
 
-  const renewal = createTokenRenewal({
+  // A new renewal per start(): a fatal refusal stops one for good, and start() after `stopped` begins again.
+  let generation = 0
+  let paused = false
+  const makeRenewal = (gen: number): TokenRenewal => createTokenRenewal({
     refresh: refreshTokenWithRetry,
     delays: TIMEOUTS.token.retry.kind === 'schedule' ? TIMEOUTS.token.retry.delays : [],
     fetchToken: fetchVoice,
@@ -212,7 +227,7 @@ export function createTokenManager(deps: {
       emit({ type: 'voiceToken' })
       schedule()
     },
-    alive: () => !disposed,
+    alive: () => !disposed && !paused && gen === generation,
     isFatal: (err) => {
       const e = asBackendError(err)
       if (DIALER_ERRORS[e.code].retryable) return false
@@ -228,13 +243,19 @@ export function createTokenManager(deps: {
       timer(fn, ms)
     },
   })
+  let renewal = makeRenewal(generation)
 
   return {
     start() {
+      if (paused) {
+        paused = false
+        generation += 1
+        renewal = makeRenewal(generation)
+      }
       renewal.run()
     },
     refresh(reason) {
-      if (disposed) return
+      if (disposed || paused) return
       log.debug('token.refresh', { reason })
       if (reason === 'online') {
         if (renewal.isRunning() || clock.now() >= dueAt) renewal.run()
@@ -276,6 +297,16 @@ export function createTokenManager(deps: {
     },
     markReleased() {
       forceMint = true
+    },
+    pause() {
+      paused = true
+      cancelSchedule()
+    },
+    forgetSession() {
+      cred = null
+      held = null
+      voice = null
+      deps.storage?.remove(SESSION_STORAGE_KEY)
     },
     dispose() {
       disposed = true

@@ -52,6 +52,41 @@ describe('tripwire: @twilio/voice-sdk', () => {
     expect(body).not.toMatch(/_pstream|hangup|reject\(/)
   })
 
+  test('review 1: Device.audioContext only reads _audioContext; _getOrCreateAudioContext creates it and the constructor calls it', () => {
+    const deviceJs = sdk('esm/twilio/device.js')
+    expect(deviceJs).toMatch(/static get audioContext\(\) \{\s*return Device\._audioContext;\s*\}/)
+    expect(deviceJs).toContain('static _getOrCreateAudioContext() {')
+    const ctor = deviceJs.slice(deviceJs.indexOf('    constructor(token, options = {}) {'), deviceJs.indexOf('    get audio() {'))
+    expect(ctor).toContain('Device._getOrCreateAudioContext();')
+  })
+
+  test('review 4: a getUserMedia failure disconnects BEFORE emitting its error', () => {
+    const callJs = sdk('esm/twilio/call.js')
+    const at = callJs.indexOf('twilioError = new UserMediaErrors.AcquisitionFailedError();')
+    const tail = callJs.slice(at, callJs.indexOf('\n        });', at))
+    expect(tail.indexOf('this._disconnect();')).toBeGreaterThan(-1)
+    expect(tail.indexOf('this._disconnect();')).toBeLessThan(tail.indexOf("this.emit('error', twilioError);"))
+  })
+
+  test('review 5: connect() ignores every ringing call silently', () => {
+    expect(sdk('esm/twilio/device.js')).toContain('this._calls.splice(0).forEach(call => call.ignore());')
+  })
+
+  test('review 7: closing a call\'s media plays the disconnect sound unless it was cancelled or rejected', () => {
+    const callJs = sdk('esm/twilio/call.js')
+    const at = callJs.indexOf('this._mediaHandler.onclose = () => {')
+    const onclose = callJs.slice(at, at + 700)
+    expect(onclose).toContain('this._soundcache.get(Device.SoundName.Disconnect).play();')
+    expect(onclose).toContain('!this._isCancelled && !this._isRejected')
+  })
+
+  test('review 8 / 9: register() refuses unless unregistered; signalling errors are emitted with their call', () => {
+    const deviceJs = sdk('esm/twilio/device.js')
+    expect(deviceJs).toContain('Attempt to register when device is in state')
+    expect(deviceJs).toContain('Attempt to unregister when device is in state')
+    expect(deviceJs).toContain('this.emit(Device.EventName.Error, twilioError, call);')
+  })
+
   test('#475: the SDK caps the signalling hold at 30 s, our hold fits', () => {
     const pstream = sdk('esm/twilio/pstream.js')
     const cap = Number(/const MAX_RECONNECT_TIMEOUT_ALLOWED = (\d+);/.exec(pstream)?.[1])

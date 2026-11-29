@@ -5,7 +5,7 @@
 import type { CloseReason, DialerErrorInfo, CallState, TokenRequestReason } from '@ibubbl/dialer-protocol'
 
 /** Timers the state machines start (the engine owns the clock). */
-export type TimerName = 'outcomeDeadline' | 'audioDeadline' | 'holdDeadline' | 'closeDeadline' | 'reregister'
+export type TimerName = 'outcomeDeadline' | 'audioDeadline' | 'holdDeadline' | 'closeDeadline' | 'acceptDeadline' | 'reregister' | 'registrationStable'
 
 /** What a /calls/end targets. */
 export type EndTargetRef = { readonly callId: string } | { readonly attemptId: string }
@@ -43,6 +43,8 @@ export type Effect =
   | { readonly kind: 'backend.end'; readonly callRef: string; readonly target: EndTargetRef }
   | { readonly kind: 'token.refresh'; readonly reason: TokenRefreshReason }
   | { readonly kind: 'transport.register' }
+  /** Leave the shared ring (Device.unregister) while keeping the device and its live call. */
+  | { readonly kind: 'transport.unregister' }
   | { readonly kind: 'transport.updateToken' }
   | { readonly kind: 'transport.destroy' }
   | { readonly kind: 'transport.connect'; readonly callRef: string; readonly attemptId: string; readonly to: string }
@@ -66,7 +68,7 @@ export type EffectKind = Effect['kind']
 export const EFFECT_KINDS: readonly EffectKind[] = [
   'backend.prepare', 'backend.callDetails', 'backend.answered', 'backend.outcome', 'backend.end',
   'token.refresh',
-  'transport.register', 'transport.updateToken', 'transport.destroy', 'transport.connect', 'transport.accept',
+  'transport.register', 'transport.unregister', 'transport.updateToken', 'transport.destroy', 'transport.connect', 'transport.accept',
   'transport.ignore', 'transport.disconnect', 'transport.mute', 'transport.digits',
   'media.release', 'timer.start', 'timer.cancel', 'emit', 'beacon.end', 'beacon.releaseToken',
 ]

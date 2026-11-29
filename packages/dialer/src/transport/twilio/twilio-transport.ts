@@ -21,7 +21,8 @@ export const CALL_SIGNALING_HOLD_MS = 30_000
 /** The prompt Twilio shows when leaving the page during an answered call. */
 export const CLOSE_PROTECTION_MESSAGE = 'A call is in progress. Leaving this page will end it.'
 
-const loadRealSdk = async (): Promise<TwilioSdkLike> => await import('@twilio/voice-sdk')
+// The cast reaches Device._getOrCreateAudioContext, private in 2.18.3's types (pinned by a tripwire).
+const loadRealSdk = async (): Promise<TwilioSdkLike> => (await import('@twilio/voice-sdk')) as unknown as TwilioSdkLike
 
 /** The Device options the adapter passes (pinned by a test). */
 export function deviceOptions(opts: VoiceDeviceOptions, version: string): Record<string, unknown> {
@@ -59,6 +60,8 @@ export class TwilioVoiceTransport implements VoiceTransport {
   readonly #listeners = new Set<(event: TransportDeviceEvent) => void>()
   #detach: (() => void)[] = []
   #forwarding = false
+  /** Twilio Call → its handle, so a call-scoped Device error reaches the right call. */
+  readonly #handles = new WeakMap<object, TwilioCallHandle>()
 
   constructor(sdk: TwilioSdkLike, log: Log, _registry: DisposalRegistry, now: () => number) {
     this.#sdk = sdk
@@ -95,26 +98,45 @@ export class TwilioVoiceTransport implements VoiceTransport {
     on('registered', () => this.#emit({ type: 'registered' }))
     on('unregistered', () => this.#emit({ type: 'unregistered' }))
     on('tokenWillExpire', () => this.#emit({ type: 'tokenWillExpire' }))
-    on('error', (err) => {
+    on('error', (err, call) => {
       const code = (err as { code?: unknown } | null)?.code
       if (typeof code === 'number' && TOKEN_DEAD_CODES.has(code)) {
         this.#emit({ type: 'tokenRejected' })
         return
       }
+      // A signalling error for one call (device.js _onSignalingError passes the call): that call's error.
+      const handle = call && typeof call === 'object' ? this.#handles.get(call) : undefined
+      if (handle) {
+        handle.deviceError(typeof code === 'number' ? code : null)
+        return
+      }
       this.#log.debug('transport.event', { event: 'device-error', raw_code: typeof code === 'number' ? code : null })
       this.#emit({ type: 'deviceError', code: mapTwilioError(typeof code === 'number' ? code : null) })
     })
-    on('incoming', (call) => this.#emit({ type: 'incoming', call: TwilioCallHandle.incoming(call as TwilioCallLike) }))
+    on('incoming', (call) => {
+      const handle = TwilioCallHandle.incoming(call as TwilioCallLike)
+      this.#handles.set(call as object, handle)
+      this.#emit({ type: 'incoming', call: handle })
+    })
     return device
   }
 
   async register(token: string, opts: VoiceDeviceOptions): Promise<void> {
     if (!this.#device) {
       this.#device = this.#create(token, opts)
+      this.#emit({ type: 'deviceCreated' })
     } else {
       this.#device.updateToken(token)
     }
-    if (this.#device.state !== 'registered') await this.#device.register()
+    // register() throws InvalidStateError unless the Device is unregistered (device.js register).
+    if (this.#device.state === 'unregistered') await this.#device.register()
+  }
+
+  unregister(): void {
+    const device = this.#device
+    // unregister() throws unless registered (device.js unregister); an active call is unaffected.
+    if (!device || device.state !== 'registered') return
+    device.unregister().catch((err: unknown) => this.#log.warn('transport.event', { event: 'unregister-failed', error: err }))
   }
 
   updateToken(token: string): void {
@@ -128,7 +150,12 @@ export class TwilioVoiceTransport implements VoiceTransport {
   connect(params: { attemptId: string; to: string }): VoiceCallHandle {
     const device = this.#device
     if (!device) return TwilioCallHandle.outgoing(Promise.reject(new Error('no device')), params.to)
-    return TwilioCallHandle.outgoing(device.connect({ params: { ibAttempt: params.attemptId, To: params.to } }), params.to)
+    const pending = device.connect({ params: { ibAttempt: params.attemptId, To: params.to } })
+    void pending.then((call) => {
+      this.#handles.set(call, handle)
+    }, () => {})
+    const handle = TwilioCallHandle.outgoing(pending, params.to)
+    return handle
   }
 
   destroy(): void {

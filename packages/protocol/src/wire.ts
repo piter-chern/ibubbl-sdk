@@ -36,6 +36,8 @@ export type MintTokenResponse = {
   session_id: string
   /** When `token` expires (ISO 8601). */
   expires_at: string
+  /** When the session itself ends (ISO 8601). */
+  session_expires_at?: string
   lines: DialerLine[]
   default_line_id: string
   inbound: boolean
