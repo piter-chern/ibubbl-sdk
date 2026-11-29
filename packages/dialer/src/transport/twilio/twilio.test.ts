@@ -9,7 +9,10 @@ import type { Effect } from '../../state/effects.js'
 import type { TransportCallEvent, TransportDeviceEvent } from '../voice-transport.js'
 import { readCallId, TwilioCallHandle } from './twilio-call.js'
 import type { TwilioCallLike, TwilioSdkLike } from './twilio-call.js'
-import { mapTwilioError, TOKEN_DEAD_CODES, TWILIO_ERROR_TABLE } from './twilio-errors.js'
+import { classifyTwilioError, isCallOutcomeCode, mapTwilioError, TOKEN_DEAD_CODES, TWILIO_ERROR_TABLE } from './twilio-errors.js'
+import { closeReason } from '@ibubbl/dialer-protocol'
+import { createLog } from '../../log/logger.js'
+import type { LogEntry } from '../../log/logger.js'
 import { CALL_SIGNALING_HOLD_MS, CLOSE_PROTECTION_MESSAGE, createTwilioVoiceTransport, deviceOptions } from './twilio-transport.js'
 
 // ---------------------------------------------------------------------------
@@ -529,6 +532,48 @@ describe('calls: Twilio events through the adapter into the call machine', () =>
     thrower()
     call.emit('warning', 'NOT A NAME!')
     call.emit('warning-cleared', 'NOT A NAME!')
+  })
+})
+
+describe('Twilio codes stay in the adapter (moved from @ibubbl/dialer-protocol before 0.1.0)', () => {
+  test('isCallOutcomeCode: busy / no-answer / generic hang-up codes on an unanswered outbound call only', () => {
+    for (const code of [31486, 31480, 31603, 31005, 31000]) expect(isCallOutcomeCode(code, 'outbound', false), String(code)).toBe(true)
+    expect(isCallOutcomeCode(31486, 'outbound', true)).toBe(false)
+    expect(isCallOutcomeCode(31486, 'inbound', false)).toBe(false)
+    expect(isCallOutcomeCode(31003, 'outbound', false)).toBe(false)
+    expect(isCallOutcomeCode(undefined, 'outbound', false)).toBe(false)
+  })
+
+  test('classifyTwilioError gives protocol closeReason only iBubbl-level facts, with the same reasons as before', () => {
+    const out = (code: number | null, beforeEnd: boolean, opened = false) => closeReason({
+      direction: 'outbound', opened, declined: false, localHangup: false, forced: null,
+      error: { ...classifyTwilioError(code, 'outbound', opened), beforeEnd },
+    })
+    expect(out(31486, false)).toEqual({ reason: 'busy' })
+    expect(out(31480, true)).toEqual({ reason: 'no_answer' })
+    expect(out(31603, true)).toEqual({ reason: 'no_answer' })
+    expect(out(31005, true)).toEqual({ reason: 'no_answer' })
+    expect(out(31000, true)).toEqual({ reason: 'no_answer' })
+    expect(out(31005, false)).toEqual({ reason: 'failed', error: { code: 'connection_failed', retryable: true } })
+    expect(out(31401, false)).toEqual({ reason: 'failed', error: { code: 'microphone_unavailable', retryable: false } })
+    expect(out(31486, true, true)).toEqual({ reason: 'failed', error: { code: 'call_failed', retryable: true } })
+    expect(out(null, true)).toEqual({ reason: 'failed', error: { code: 'unknown_error', retryable: false } })
+    expect(classifyTwilioError(31486, 'inbound', false)).toEqual({ cause: 'failed', code: 'call_failed' })
+    expect(classifyTwilioError(31402, 'outbound', false)).toEqual({ cause: 'failed', code: 'microphone_unavailable' })
+  })
+
+  test('the raw Twilio code reaches debug logs only, through the redactor', async () => {
+    const entries: LogEntry[] = []
+    const log = createLog({ level: 'debug', logger: { error: (e) => entries.push(e), warn: (e) => entries.push(e), info: (e) => entries.push(e), debug: (e) => entries.push(e) } })
+    const call = new FakeTwilioCall({ From: '+13475550100' })
+    const handle = TwilioCallHandle.incoming(call, log)
+    const seen: TransportCallEvent[] = []
+    handle.on((e) => seen.push(e))
+    call.emit('error', { code: 31009 })
+    await tick()
+    expect(entries).toEqual([{ event: 'transport.event', fields: { event: 'call-error', raw_code: 31009 } }])
+    expect(seen).toEqual([{ type: 'error', code: 'connection_failed', closed: false }])
+    expect(JSON.stringify(seen)).not.toContain('31009')
   })
 })
 

@@ -88,8 +88,8 @@ test('scrub: never throws', () => {
 test('format: strings, errors without stacks, objects as JSON', () => {
   const err = new Error('ICE failed')
   err.stack = 'at secret/path.js:1'
-  const out = formatLogArgs(['[TwilioVoice][Call]', err, { code: 31005, nested: { a: 1 } }])
-  assert.strictEqual(out, '[TwilioVoice][Call] Error: ICE failed {"code":31005,"nested":{"a":1}}')
+  const out = formatLogArgs(['[TwilioVoice][Call]', err, { code: 4242, nested: { a: 1 } }])
+  assert.strictEqual(out, '[TwilioVoice][Call] Error: ICE failed {"code":4242,"nested":{"a":1}}')
 })
 
 test('format: sensitive keys are redacted at any depth', () => {

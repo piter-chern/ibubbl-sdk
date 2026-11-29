@@ -16,7 +16,7 @@ describe('phone masking (plan §6A)', () => {
   test.each([
     'call_id 3f2a1c4e-1234-5678-9abc-def012345678',
     'at 2026-11-28T21:30:28.486Z',
-    'code 31005',
+    'code 4242',
     'retry in 45000 ms',
     'c_0123456789abcdef',
   ])('leaves ids, times and short numbers alone: %s', (input) => {

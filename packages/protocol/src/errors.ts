@@ -145,13 +145,6 @@ export function errorForApi(
   return 'request_refused'
 }
 
-/** Voice-service error codes as a stable code (the embedded dialer's rule;
- *  @ibubbl/dialer's adapter has its own full table). */
-export function errorForTwilio(code: number | null | undefined, source: 'device' | 'call'): DialerErrorCode {
-  if (code === 31401 || code === 31402) return 'microphone_unavailable'
-  return source === 'device' ? 'connection_failed' : 'call_failed'
-}
-
 /** A short English line for a getUserMedia rejection (DOMException name). */
 export function microphoneMessage(name: string | null | undefined): string {
   switch (name) {

@@ -114,7 +114,7 @@ export class TwilioVoiceTransport implements VoiceTransport {
       this.#emit({ type: 'deviceError', code: mapTwilioError(typeof code === 'number' ? code : null) })
     })
     on('incoming', (call) => {
-      const handle = TwilioCallHandle.incoming(call as TwilioCallLike)
+      const handle = TwilioCallHandle.incoming(call as TwilioCallLike, this.#log)
       this.#handles.set(call as object, handle)
       this.#emit({ type: 'incoming', call: handle })
     })
@@ -149,12 +149,12 @@ export class TwilioVoiceTransport implements VoiceTransport {
 
   connect(params: { attemptId: string; to: string }): VoiceCallHandle {
     const device = this.#device
-    if (!device) return TwilioCallHandle.outgoing(Promise.reject(new Error('no device')), params.to)
+    if (!device) return TwilioCallHandle.outgoing(Promise.reject(new Error('no device')), params.to, this.#log)
     const pending = device.connect({ params: { ibAttempt: params.attemptId, To: params.to } })
     void pending.then((call) => {
       this.#handles.set(call, handle)
     }, () => {})
-    const handle = TwilioCallHandle.outgoing(pending, params.to)
+    const handle = TwilioCallHandle.outgoing(pending, params.to, this.#log)
     return handle
   }
 

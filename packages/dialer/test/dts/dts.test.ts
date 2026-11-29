@@ -46,10 +46,11 @@ describe('@ibubbl/dialer emitted types', () => {
 describe('@ibubbl/dialer-protocol emitted types', () => {
   const dts = dist('protocol', 'index.d.ts')
 
-  test('only protocol-2\'s two existing vendor names (kept for the dashboard\'s re-export, P4)', () => {
-    const hits = [...dts.matchAll(/\w*twilio\w*/gi)].map((m) => m[0])
-    expect([...new Set(hits)].sort()).toEqual(['errorForTwilio', 'twilioCode', 'twilio_code'])
-    expect(dts).not.toContain('@twilio')
+  test('no vendor name at all: Twilio codes and fields left the protocol before 0.1.0', () => {
+    expect(dts).not.toMatch(/twilio/i)
+    expect(dts).not.toMatch(/\b(20|31|53)\d{3}\b/)
+    for (const gone of ['errorForTwilio', 'isCallOutcomeCode', 'twilio_code', 'twilioCode']) expect(dts, gone).not.toContain(gone)
+    expect(dts).toContain("type CallErrorCause = 'busy' | 'no_answer' | 'hangup_unclear' | 'failed'")
   })
 
   test('public API snapshot', async () => {

@@ -17,10 +17,11 @@
 //     would play Twilio's disconnect sound (call.js mediaHandler.onclose).
 // Twilio codes become protocol codes here; nothing Twilio leaves this file.
 
-import { isCallOutcomeCode, warningName } from '@ibubbl/dialer-protocol'
+import { warningName } from '@ibubbl/dialer-protocol'
 import type { DialerErrorCode } from '@ibubbl/dialer-protocol'
 import type { DisconnectCause, TransportCallEvent, TransportCallStatus, VoiceCallHandle } from '../voice-transport.js'
-import { mapTwilioError } from './twilio-errors.js'
+import type { Log } from '../../log/logger.js'
+import { isCallOutcomeCode, mapTwilioError } from './twilio-errors.js'
 import { releaseSilentlyClosedCall } from './twilio-internals.js'
 
 type Listener = (...args: unknown[]) => void
@@ -116,24 +117,27 @@ export class TwilioCallHandle implements VoiceCallHandle {
   /** A disconnect waiting one microtask for a same-task error (the getUserMedia order). */
   #pendingDisconnect: { cause: DisconnectCause; code?: DialerErrorCode } | null = null
 
-  constructor(direction: 'inbound' | 'outbound', remoteNumber: string, callId: string | null) {
+  readonly #log: Log | null
+
+  constructor(direction: 'inbound' | 'outbound', remoteNumber: string, callId: string | null, log: Log | null = null) {
     this.direction = direction
     this.remoteNumber = remoteNumber
     this.callId = callId
+    this.#log = log
   }
 
   /** An inbound Twilio call. */
-  static incoming(call: TwilioCallLike): TwilioCallHandle {
+  static incoming(call: TwilioCallLike, log: Log | null = null): TwilioCallHandle {
     const callId = readCallId(call)
     const from = call.parameters?.['From'] ?? ''
-    const handle = new TwilioCallHandle('inbound', from, callId)
+    const handle = new TwilioCallHandle('inbound', from, callId, log)
     handle.#attach(call)
     return handle
   }
 
   /** An outbound call that Twilio is still creating. */
-  static outgoing(pending: Promise<TwilioCallLike>, to: string): TwilioCallHandle {
-    const handle = new TwilioCallHandle('outbound', to, null)
+  static outgoing(pending: Promise<TwilioCallLike>, to: string, log: Log | null = null): TwilioCallHandle {
+    const handle = new TwilioCallHandle('outbound', to, null, log)
     pending.then((call) => {
       handle.#attach(call)
       if (handle.#wantDisconnect) call.disconnect()
@@ -199,6 +203,8 @@ export class TwilioCallHandle implements VoiceCallHandle {
 
   /** A Twilio error on this call (from the call itself, or call-scoped from the Device). */
   #onError(code: number | null): void {
+    // The raw Twilio code goes to debug logs only (through the redactor); everything else sees a protocol code.
+    this.#log?.debug('transport.event', { event: 'call-error', raw_code: code })
     // After a disconnect in this same task (getUserMedia failed): the error is the close's cause.
     if (this.#pendingDisconnect) {
       if (this.#pendingDisconnect.cause !== 'failed') this.#pendingDisconnect = { cause: 'failed', code: mapTwilioError(code) }

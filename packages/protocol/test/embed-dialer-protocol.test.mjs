@@ -1,4 +1,7 @@
 // Ported from the dashboard's tests/embed-dialer-protocol.test.mjs (origin/main 91bab12):
+// Twilio's numeric codes left this package (user decision before 0.1.0): the Twilio-code
+// tests moved to @ibubbl/dialer's transport/twilio/twilio-errors.test.ts, and the errors
+// here are the adapter's iBubbl-level facts (BUSY, NO_ANSWER, UNCLEAR, FAILED, MIC below).
 // node:test → vitest's runner; node:assert kept; imports point at the package.
 // The embeddable dialer's message protocol 2 (lib/embed-dialer-protocol.ts):
 // error codes and their mapping, message builders, the CRM's dial request.
@@ -19,11 +22,9 @@ import {
   deviceConnectionState,
   DIALER_ERRORS,
   errorForApi,
-  errorForTwilio,
   errorInfo,
   errorMessage,
   helloMessage,
-  isCallOutcomeCode,
   microphoneMessage,
   newCallRef,
   PROTOCOL_VERSION,
@@ -114,17 +115,6 @@ test('unmapped failures: transport/5xx are the source’s retryable code, other 
   assert.strictEqual(errorForApi({ status: 400, code: undefined }, 'launch'), 'request_refused')
 })
 
-test('Twilio codes: microphone, else connection (Device) or call (Call)', () => {
-  assert.strictEqual(errorForTwilio(31401, 'call'), 'microphone_unavailable')
-  assert.strictEqual(errorForTwilio(31402, 'device'), 'microphone_unavailable')
-  for (const code of [31000, 31005, 31009, 53000, 53001, undefined, null]) {
-    assert.strictEqual(errorForTwilio(code, 'device'), 'connection_failed', String(code))
-  }
-  for (const code of [31003, 31201, 53405, 31005, undefined]) {
-    assert.strictEqual(errorForTwilio(code, 'call'), 'call_failed', String(code))
-  }
-})
-
 test('microphone messages by DOMException name', () => {
   assert.match(microphoneMessage('NotAllowedError'), /refused/)
   assert.match(microphoneMessage('NotFoundError'), /No microphone/)
@@ -149,14 +139,14 @@ test('ibubbl:error: retryable from the table, optional fields only when known', 
     type: 'ibubbl:error', protocol: 2, code: 'token_unavailable', retryable: true, source: 'token', message: 'x', at: AT,
   })
   assert.deepStrictEqual(
-    errorMessage('call_failed', 'call', 'y', T0, { status: 0, twilioCode: 31005, retryInMs: 14_600, callRef: 'c_00', callId: null }),
+    errorMessage('call_failed', 'call', 'y', T0, { status: 0, retryInMs: 14_600, callRef: 'c_00', callId: null }),
     { type: 'ibubbl:error', protocol: 2, code: 'call_failed', retryable: true, source: 'call', message: 'y', at: AT,
-      twilio_code: 31005, retry_in_s: 15, call_ref: 'c_00', call_id: null },
+      retry_in_s: 15, call_ref: 'c_00', call_id: null },
   )
   const withStatus = errorMessage('session_ended', 'token', 'z', T0, { status: 401, callRef: null })
   assert.strictEqual(withStatus.status, 401)
   assert.strictEqual(withStatus.retryable, false)
-  assert.ok(!('call_ref' in withStatus) && !('call_id' in withStatus) && !('twilio_code' in withStatus))
+  assert.ok(!('call_ref' in withStatus) && !('call_id' in withStatus) && !('twilio_code' in withStatus)) // the field is gone from the protocol
   // No undefined-valued keys at all.
   for (const m of [withStatus, errorMessage('link_used', 'launch', 'm', T0, {})]) {
     for (const [k, v] of Object.entries(m)) assert.notStrictEqual(v, undefined, k)
@@ -219,6 +209,13 @@ test('error throttle: one per (code, source, call_ref) per 10 s; token attempts 
 // ---------------------------------------------------------------------------
 // Why a call closed
 
+// The voice adapter's classified errors (it maps its own vendor codes to these).
+const BUSY = { cause: 'busy', code: 'call_failed' }
+const NO_ANSWER = { cause: 'no_answer', code: 'call_failed' }
+const UNCLEAR = { cause: 'hangup_unclear', code: 'call_failed' }
+const FAILED = { cause: 'failed', code: 'call_failed' }
+const MIC = { cause: 'failed', code: 'microphone_unavailable' }
+
 const facts = (over = {}) => ({
   direction: 'inbound', opened: false, declined: false, localHangup: false, forced: null, error: null, ...over,
 })
@@ -226,29 +223,29 @@ const facts = (over = {}) => ({
 test('closeReason: every precedence row', () => {
   const r = (over) => closeReason(facts(over))
   // 1. Decline here (inbound) wins over everything.
-  assert.deepStrictEqual(r({ declined: true, error: { code: 31005, beforeEnd: true } }), { reason: 'rejected' })
+  assert.deepStrictEqual(r({ declined: true, error: { ...UNCLEAR, beforeEnd: true } }), { reason: 'rejected' })
   // A Decline flag on an outbound call means nothing.
   assert.deepStrictEqual(r({ direction: 'outbound', declined: true }), { reason: 'no_answer' })
   // 2. The dialer gave up on a call Twilio closed silently.
   assert.deepStrictEqual(r({ direction: 'outbound', forced: 'connection_failed' }),
     { reason: 'failed', error: { code: 'connection_failed', retryable: true } })
   // 3. Errors before open, outbound: busy / no answer, else failed.
-  const out = (code, beforeEnd = true, over = {}) => r({ direction: 'outbound', error: { code, beforeEnd }, ...over })
-  assert.deepStrictEqual(out(31486), { reason: 'busy' })
-  assert.deepStrictEqual(out(31486, false), { reason: 'busy' })
-  assert.deepStrictEqual(out(31480), { reason: 'no_answer' })
-  assert.deepStrictEqual(out(31603), { reason: 'no_answer' })
-  assert.deepStrictEqual(out(31005, true), { reason: 'no_answer' }) // HANGUP order: error, then disconnect
-  assert.deepStrictEqual(out(31000, true), { reason: 'no_answer' })
-  assert.deepStrictEqual(out(31005, false), { reason: 'failed', error: { code: 'call_failed', retryable: true } }) // media order
-  assert.deepStrictEqual(out(31003, true), { reason: 'failed', error: { code: 'call_failed', retryable: true } })
-  assert.deepStrictEqual(out(31401, false), { reason: 'failed', error: { code: 'microphone_unavailable', retryable: false } })
-  assert.deepStrictEqual(out(null, true), { reason: 'failed', error: { code: 'call_failed', retryable: true } })
+  const out = (fact, beforeEnd = true, over = {}) => r({ direction: 'outbound', error: { ...fact, beforeEnd }, ...over })
+  assert.deepStrictEqual(out(BUSY), { reason: 'busy' })
+  assert.deepStrictEqual(out(BUSY, false), { reason: 'busy' })
+  assert.deepStrictEqual(out(NO_ANSWER), { reason: 'no_answer' })
+  assert.deepStrictEqual(out({ ...NO_ANSWER, code: 'call_failed' }), { reason: 'no_answer' })
+  assert.deepStrictEqual(out(UNCLEAR, true), { reason: 'no_answer' }) // HANGUP order: error, then disconnect
+  assert.deepStrictEqual(out({ ...UNCLEAR }, true), { reason: 'no_answer' })
+  assert.deepStrictEqual(out(UNCLEAR, false), { reason: 'failed', error: { code: 'call_failed', retryable: true } }) // media order
+  assert.deepStrictEqual(out(FAILED, true), { reason: 'failed', error: { code: 'call_failed', retryable: true } })
+  assert.deepStrictEqual(out(MIC, false), { reason: 'failed', error: { code: 'microphone_unavailable', retryable: false } })
+  assert.deepStrictEqual(out(FAILED, true), { reason: 'failed', error: { code: 'call_failed', retryable: true } })
   // ... a busy-looking error after the call opened is a failure.
-  assert.deepStrictEqual(out(31486, true, { opened: true }), { reason: 'failed', error: { code: 'call_failed', retryable: true } })
+  assert.deepStrictEqual(out(BUSY, true, { opened: true }), { reason: 'failed', error: { code: 'call_failed', retryable: true } })
   // ... and an inbound error before open is a failure, whatever the code.
-  assert.deepStrictEqual(r({ error: { code: 31486, beforeEnd: true } }), { reason: 'failed', error: { code: 'call_failed', retryable: true } })
-  assert.deepStrictEqual(r({ error: { code: 31401, beforeEnd: false } }), { reason: 'failed', error: { code: 'microphone_unavailable', retryable: false } })
+  assert.deepStrictEqual(r({ error: { ...BUSY, beforeEnd: true } }), { reason: 'failed', error: { code: 'call_failed', retryable: true } })
+  assert.deepStrictEqual(r({ error: { ...MIC, beforeEnd: false } }), { reason: 'failed', error: { code: 'microphone_unavailable', retryable: false } })
   // 4. Opened, no error.
   assert.deepStrictEqual(r({ opened: true }), { reason: 'completed' })
   assert.deepStrictEqual(r({ opened: true, localHangup: true, direction: 'outbound' }), { reason: 'completed' })
@@ -260,7 +257,7 @@ test('closeReason: every precedence row', () => {
   // Never sent without the backend's word (elsewhere absent).
   const sent = new Set()
   for (const direction of ['inbound', 'outbound']) for (const opened of [true, false]) for (const declined of [true, false])
-    for (const localHangup of [true, false]) for (const error of [null, { code: 31486, beforeEnd: true }, { code: 31005, beforeEnd: false }])
+    for (const localHangup of [true, false]) for (const error of [null, { ...BUSY, beforeEnd: true }, { ...UNCLEAR, beforeEnd: false }])
       sent.add(closeReason({ direction, opened, declined, localHangup, forced: null, error }).reason)
   for (const never of ['missed', 'answered_elsewhere']) assert.ok(!sent.has(never), never)
 })
@@ -273,7 +270,7 @@ test('closeReason: the backend’s ring outcome closes an unanswered inbound rin
     assert.deepStrictEqual(r({ elsewhere: outcome, declined: true }), { reason: 'rejected' })
     assert.deepStrictEqual(r({ elsewhere: outcome, forced: 'connection_failed' }),
       { reason: 'failed', error: { code: 'connection_failed', retryable: true } })
-    assert.deepStrictEqual(r({ elsewhere: outcome, error: { code: 31005, beforeEnd: true } }),
+    assert.deepStrictEqual(r({ elsewhere: outcome, error: { ...UNCLEAR, beforeEnd: true } }),
       { reason: 'failed', error: { code: 'call_failed', retryable: true } })
     assert.deepStrictEqual(r({ elsewhere: outcome, opened: true }), { reason: 'completed' })
     assert.deepStrictEqual(r({ elsewhere: outcome, direction: 'outbound' }), { reason: 'no_answer' })
@@ -283,16 +280,11 @@ test('closeReason: the backend’s ring outcome closes an unanswered inbound rin
   assert.deepStrictEqual(r({ elsewhere: undefined }), { reason: 'not_answered_here' })
 })
 
-test('isCallOutcomeCode: busy / no-answer codes on an unanswered outbound call only', () => {
-  for (const code of [31486, 31480, 31603, 31005, 31000]) assert.strictEqual(isCallOutcomeCode(code, 'outbound', false), true, String(code))
-  assert.strictEqual(isCallOutcomeCode(31486, 'outbound', true), false)
-  assert.strictEqual(isCallOutcomeCode(31486, 'inbound', false), false)
-  assert.strictEqual(isCallOutcomeCode(31003, 'outbound', false), false)
-  assert.strictEqual(isCallOutcomeCode(undefined, 'outbound', false), false)
-})
+// (isCallOutcomeCode moved to @ibubbl/dialer's transport/twilio/twilio-errors.ts with its test.)
 
 // ---------------------------------------------------------------------------
-// The call tracker, driven by a fake Twilio Call (an EventEmitter)
+// The call tracker, driven by a fake voice call (an EventEmitter); its 'error' events carry
+// the adapter's classified facts (classifyError below passes them through)
 
 class FakeCall extends EventEmitter {}
 
@@ -304,6 +296,7 @@ function harness() {
     post: (m) => sent.push(m),
     now: () => clock,
     newRef: () => `c_${String(++n).padStart(16, '0')}`,
+    classifyError: (err) => err,
   })
   return { sent, tracker, tick: (ms) => { clock += ms }, flush: () => new Promise((resolve) => setImmediate(resolve)) }
 }
@@ -373,7 +366,7 @@ test('tracker T2: mic denied on Answer — disconnect BEFORE error still closes 
   h.tracker.begin(call, { direction: 'inbound', number: '+16465550182', callId: null })
   // Twilio: _disconnect() emits 'disconnect' (the hook's onEnd -> end), then 'error' in the same task.
   h.tracker.end(call)
-  call.emit('error', { code: 31401, message: 'UserMedia Permission Denied' })
+  call.emit('error', MIC)
   await h.flush()
   assert.deepStrictEqual(h.sent.map(pick).at(-1), {
     type: 'call-state', seq: 2, state: 'closed', previous: 'ringing', reason: 'failed', duration_s: null,
@@ -387,7 +380,7 @@ test('tracker T3: outbound busy — error BEFORE disconnect closes as busy; conn
   h.tracker.begin(call, { direction: 'outbound', number: '+12125550100', callId: null })
   call.emit('ringing', true)
   call.emit('ringing', false) // only the first counts
-  call.emit('error', { code: 31486 })
+  call.emit('error', BUSY)
   h.tracker.end(call)
   await h.flush()
   assert.deepStrictEqual(h.sent.map(pick), [
@@ -494,8 +487,8 @@ test('tracker: reconnecting before answer returns to the state it left; bad warn
   call.emit('reconnected') // not reconnecting any more: ignored
   call.emit('warning', '<b>bad</b>')
   call.emit('warning', 'high-rtt')
-  call.emit('error', { code: 31005 }) // a non-fatal error is only recorded
-  call.emit('error', { code: 31486 }) // the first error is kept
+  call.emit('error', UNCLEAR) // a non-fatal error is only recorded
+  call.emit('error', BUSY) // the first error is kept
   h.tracker.end(call)
   await h.flush()
   assert.deepStrictEqual(h.sent.map(pick), [
@@ -510,7 +503,7 @@ test('tracker: reconnecting before answer returns to the state it left; bad warn
 
 test('tracker: end() for a call never begun does nothing; closed comes after what the end path posted synchronously', async () => {
   const sent = []
-  const tracker = createCallTracker({ post: (m) => sent.push(m.type), now: () => T0 })
+  const tracker = createCallTracker({ post: (m) => sent.push(m.type), now: () => T0, classifyError: (err) => err })
   tracker.end(new FakeCall())
   const call = new FakeCall()
   tracker.begin(call, { direction: 'inbound', number: '+1', callId: null })
@@ -526,7 +519,7 @@ test('tracker: an error the dialer ends LATER (forced disconnect) is not HANGUP-
   const h = harness()
   const call = new FakeCall()
   h.tracker.begin(call, { direction: 'outbound', number: '+1', callId: null })
-  call.emit('error', { code: 31000 }) // peerconnection answer error: no disconnect
+  call.emit('error', UNCLEAR) // peerconnection answer error: no disconnect
   await h.flush() // the hook's microtask decides to disconnect
   h.tracker.end(call)
   await h.flush()
@@ -534,10 +527,10 @@ test('tracker: an error the dialer ends LATER (forced disconnect) is not HANGUP-
     type: 'call-state', seq: 2, state: 'closed', previous: 'connecting', reason: 'failed', duration_s: null,
     error: { code: 'call_failed', retryable: true },
   })
-  // Same codes, same task (Twilio's HANGUP order): no_answer.
+  // Same fact, same task (the hang-up order: error, then end): no_answer.
   const hang = new FakeCall()
   h.tracker.begin(hang, { direction: 'outbound', number: '+1', callId: null })
-  hang.emit('error', { code: 31005 })
+  hang.emit('error', UNCLEAR)
   h.tracker.end(hang)
   await h.flush()
   assert.strictEqual(h.sent.at(-1).reason, 'no_answer')

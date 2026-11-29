@@ -52,6 +52,11 @@ needs `.dependency-cruiser.cjs` and this table changed in the same commit.
 - Only `src/transport/twilio/**` imports `@twilio/voice-sdk`, pinned exact
   (**2.18.3**) with tripwire tests — an SDK bump re-checks every
   private-internals use.
+- Twilio's numeric error codes (20xxx / 31xxx / 53xxx) are named only in
+  `src/transport/twilio/**` (`twilio-errors.ts`): everything else, the protocol
+  package included, sees protocol codes and `CallErrorFact`s. Raw codes go to
+  debug logs only, through the redactor. ESLint (`no-restricted-syntax`)
+  enforces it.
 - `src/state/**` is pure: no clock, timers, I/O, randomness.
 - No clock read or timer at import time anywhere.
 - No default exports (config files that a tool reads by default export are the

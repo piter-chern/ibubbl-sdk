@@ -45,7 +45,6 @@ export type DialerErrorMessage = {
   message: string
   at: string
   status?: number
-  twilio_code?: number
   retry_in_s?: number
   call_ref?: string
   call_id?: string | null
@@ -104,7 +103,6 @@ export function allowanceMessage(allowance: CallAllowance, nowMs: number): Diale
 /** The optional parts of an error message. */
 export type ErrorExtras = {
   status?: number
-  twilioCode?: number | null
   retryInMs?: number | null
   callRef?: string | null
   callId?: string | null
@@ -129,7 +127,6 @@ export function errorMessage(
     at: isoAt(nowMs),
   }
   if (typeof extras.status === 'number' && extras.status > 0) out.status = extras.status
-  if (typeof extras.twilioCode === 'number') out.twilio_code = extras.twilioCode
   if (typeof extras.retryInMs === 'number') out.retry_in_s = Math.max(0, Math.round(extras.retryInMs / 1000))
   if (extras.callRef) {
     out.call_ref = extras.callRef

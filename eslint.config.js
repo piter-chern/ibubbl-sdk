@@ -64,6 +64,19 @@ export default tseslint.config(
     files: ['packages/dialer/src/transport/twilio/**'],
     rules: { 'no-restricted-imports': 'off' },
   },
+  // Twilio's numeric error codes (20xxx, 31xxx, 53xxx) are named only in the adapter: no other
+  // package or layer may map, compare or emit them (user decision before 0.1.0). Raw codes reach
+  // debug logs only, from the adapter, through the redactor.
+  {
+    files: ['packages/**/*.{ts,tsx,js,mjs,cjs}'],
+    ignores: ['packages/dialer/src/transport/twilio/**'],
+    rules: {
+      'no-restricted-syntax': ['error', {
+        selector: 'Literal[raw=/^[\'"`]?(20|31|53)[0-9]{3}[\'"`]?$/]',
+        message: 'A Twilio error code: only packages/dialer/src/transport/twilio/** may name one (map it to a protocol code or CallErrorFact there).',
+      }],
+    },
+  },
   // The one place allowed to write to the console: the default log sink.
   {
     files: ['packages/dialer/src/log/logger.ts'],

@@ -1,7 +1,8 @@
 // Why a call closed. Ported from the dashboard's lib/embed-dialer-protocol.ts
-// (origin/main 91bab12). Pure.
+// (origin/main 91bab12). Pure, and vendor-free: the voice adapter classifies
+// its own error codes into a CallErrorCause; this file never sees them.
 
-import { errorForTwilio, errorInfo } from './errors.js'
+import { errorInfo } from './errors.js'
 import type { DialerErrorCode, DialerErrorInfo } from './errors.js'
 import type { CallDirection, RingOutcome } from './states.js'
 
@@ -27,6 +28,15 @@ export const CLOSE_REASONS: readonly CloseReason[] = [
   'completed', 'failed', 'rejected', 'not_answered_here', 'cancelled', 'busy', 'no_answer', 'missed', 'answered_elsewhere',
 ]
 
+/** How a call error relates to the call's end, as the voice adapter classified it:
+ *  `busy` / `no_answer` — the callee's answer, when it arrives on an unanswered outbound call;
+ *  `hangup_unclear` — a generic hang-up error: no answer only when it came right before the end;
+ *  `failed` — anything else. */
+export type CallErrorCause = 'busy' | 'no_answer' | 'hangup_unclear' | 'failed'
+
+/** One classified call error: its cause and the stable code it reports as. */
+export type CallErrorFact = { cause: CallErrorCause; code: DialerErrorCode }
+
 /** What the dialer knows when a call ends. Flags the dialer sets (declined,
  *  localHangup, forced) — never vendor event names: a device teardown
  *  rejects ringing calls, which must not read as a Decline. */
@@ -40,49 +50,32 @@ export type CloseFacts = {
   localHangup: boolean
   /** The dialer itself gave up on the call (it closed without an event). */
   forced: DialerErrorCode | null
-  /** The call's first voice-service error. beforeEnd: the end followed it in
-   *  the same synchronous task — the order for a HANGUP that carries an error
-   *  (busy: the error, then the disconnect). Media failures disconnect first
-   *  and report after; an error the dialer acts on later (a forced
-   *  disconnect) is not HANGUP-shaped either. */
-  error: { code: number | null; beforeEnd: boolean } | null
+  /** The call's first error, classified by the voice adapter. beforeEnd: the
+   *  end followed it in the same synchronous task — the order for a hang-up
+   *  that carries an error (busy: the error, then the disconnect). Media
+   *  failures disconnect first and report after; an error the dialer acts on
+   *  later (a forced disconnect) is not hang-up-shaped either. */
+  error: (CallErrorFact & { beforeEnd: boolean }) | null
   /** Inbound only: what the backend said about a ring that stopped here
    *  without an answer (absent: it wasn't asked, or couldn't say). */
   elsewhere?: RingOutcome | null
 }
-
-/** Codes on an unanswered outbound call that mean the callee didn't pick up
- *  (SIP 480 Temporarily Unavailable, 603 Decline). */
-const NO_ANSWER_CODES: ReadonlySet<number> = new Set([31480, 31603])
-
-/** A generic HANGUP error (31005 Connection error, 31000 Unknown): with
- *  answerOnBridge this is how a callee that never answered can come back
- *  when there is no precise SIP code. */
-const GENERIC_HANGUP_CODES: ReadonlySet<number> = new Set([31005, 31000])
 
 /** The one close reason (and error, for `failed`) that the facts prove. */
 export function closeReason(f: CloseFacts): { reason: CloseReason; error?: DialerErrorInfo } {
   if (f.declined && f.direction === 'inbound') return { reason: 'rejected' }
   if (f.forced) return { reason: 'failed', error: errorInfo(f.forced) }
   if (f.error) {
-    const code = f.error.code
-    if (!f.opened && f.direction === 'outbound' && code !== null) {
-      if (code === 31486) return { reason: 'busy' }
-      if (NO_ANSWER_CODES.has(code)) return { reason: 'no_answer' }
-      if (f.error.beforeEnd && GENERIC_HANGUP_CODES.has(code)) return { reason: 'no_answer' }
+    if (!f.opened && f.direction === 'outbound') {
+      if (f.error.cause === 'busy') return { reason: 'busy' }
+      if (f.error.cause === 'no_answer') return { reason: 'no_answer' }
+      if (f.error.cause === 'hangup_unclear' && f.error.beforeEnd) return { reason: 'no_answer' }
     }
-    return { reason: 'failed', error: errorInfo(errorForTwilio(code, 'call')) }
+    return { reason: 'failed', error: errorInfo(f.error.code) }
   }
   if (f.opened) return { reason: 'completed' }
   if (f.direction === 'outbound') return { reason: f.localHangup ? 'cancelled' : 'no_answer' }
   return { reason: f.elsewhere ?? 'not_answered_here' }
-}
-
-/** Whether an error code on an unanswered outbound call is a close reason
- *  (busy / no answer), not something to report as an error. */
-export function isCallOutcomeCode(code: number | null | undefined, direction: CallDirection, opened: boolean): boolean {
-  return direction === 'outbound' && !opened && typeof code === 'number'
-    && (code === 31486 || NO_ANSWER_CODES.has(code) || GENERIC_HANGUP_CODES.has(code))
 }
 
 /** What a dialer does once a call 'error' has finished emitting:

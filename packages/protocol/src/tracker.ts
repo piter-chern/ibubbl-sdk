@@ -7,7 +7,7 @@
 // src/state/. The tracker is here so the dashboard can re-export it, P4.)
 
 import { closeReason } from './close-reasons.js'
-import type { CloseFacts } from './close-reasons.js'
+import type { CallErrorFact, CloseFacts } from './close-reasons.js'
 import type { DialerErrorCode } from './errors.js'
 import { isoAt } from './messages.js'
 import type { CallStateMessage, Protocol2Message } from './messages.js'
@@ -40,7 +40,12 @@ export type CallTrackerDeps = {
   newRef?: () => string
   /** Runs fn after the current synchronous work (queueMicrotask). */
   defer?: (fn: () => void) => void
+  /** Classifies a call 'error' event (the voice adapter knows its vendor's codes; this package
+   *  never does). Default: every error is `failed` / call_failed. */
+  classifyError?: (err: unknown, call: { direction: CallDirection; opened: boolean }) => CallErrorFact
 }
+
+const unclassified = (): CallErrorFact => ({ cause: 'failed', code: 'call_failed' })
 
 /** Tracks calls and posts their protocol-2 messages. */
 export type CallTracker = {
@@ -89,7 +94,7 @@ const defaultDefer = (fn: () => void): void => {
 }
 
 /** A call tracker posting through `post`. */
-export function createCallTracker({ post, now, newRef = newCallRef, defer = defaultDefer }: CallTrackerDeps): CallTracker {
+export function createCallTracker({ post, now, newRef = newCallRef, defer = defaultDefer, classifyError = unclassified }: CallTrackerDeps): CallTracker {
   const calls = new Map<object, Entry>()
 
   const fields = (e: Entry) => {
@@ -195,8 +200,13 @@ export function createCallTracker({ post, now, newRef = newCallRef, defer = defa
       })
       call.on('error', (err: unknown) => {
         if (e.settled || e.error) return
-        const code = (err as { code?: unknown } | null)?.code
-        e.error = { code: typeof code === 'number' ? code : null, beforeEnd: false }
+        let fact: CallErrorFact
+        try {
+          fact = classifyError(err, { direction: e.info.direction, opened: e.opened })
+        } catch {
+          fact = unclassified()
+        }
+        e.error = { cause: fact.cause, code: fact.code, beforeEnd: false }
         if (e.ending) return
         e.errorThisTask = true
         defer(() => {
