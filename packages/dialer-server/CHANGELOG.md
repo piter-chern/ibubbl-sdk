@@ -1,0 +1,7 @@
+# @ibubbl/dialer-server
+
+## 0.1.0
+
+### Minor Changes
+
+- Initial release. Server only (Node ≥ 22.14, uses your API key): `mintToken()` for the endpoint behind your page's `tokenProvider`, and `EventFeedClient` for the ordered call event feed (long poll with cursor hooks, de-duplication and backoff). `IbubblApiError` carries iBubbl's error codes. A browser bundle gets a stub that throws.

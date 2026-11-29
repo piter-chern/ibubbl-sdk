@@ -15,7 +15,7 @@
     "feed": "node --env-file-if-exists=.env dist/feed.js"
   },
   "dependencies": {
-    "@ibubbl/dialer-server": "0.0.0",
+    "@ibubbl/dialer-server": "0.1.0",
     "express": "5.3.0"
   },
   "devDependencies": {
