@@ -101,6 +101,7 @@ describe('backend PR-1 response shapes', () => {
       call_limit_reached: ['call_limit_reached', 'call'],
       rate_limited: ['rate_limited', 'token'],
       call_limits_unavailable: ['call_failed', 'call'],
+      suppression_unavailable: ['suppression_unavailable', 'call'],
       twilio_voice_not_configured: ['token_unavailable', 'token'],
     }
     expect(Object.keys(fixture.errors).filter((k) => k !== 'by_attempt_not_found').sort()).toEqual(Object.keys(want).sort())
@@ -112,6 +113,9 @@ describe('backend PR-1 response shapes', () => {
       expect(f.code, name).toBe(code)
     }
     expect(mapHttpFailure(429, fixture.errors.call_limit_reached.body, null, 'call', NOW).retryAfterMs).toBe(30_000)
+    // PR-2: the opt-out check failed or timed out → retryable, and NOT a generic 5xx call_failed.
+    const sup = mapHttpFailure(503, fixture.errors.suppression_unavailable.body, null, 'call', NOW)
+    expect([sup.code, sup.retryAfterMs, sup.message]).toEqual(['suppression_unavailable', null, "This call can't be placed right now. Try again later."])
     expect(mapHttpFailure(429, fixture.errors.rate_limited.body, { get: (h) => (h === 'Retry-After' ? '20' : null) }, 'token', NOW).retryAfterMs).toBe(20_000)
   })
 })

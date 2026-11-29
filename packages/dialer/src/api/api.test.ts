@@ -154,6 +154,23 @@ describe('Dialer input validation and getters', () => {
     await h.dialer.destroy()
   })
 
+  test('PR-2 suppression_unavailable: call() rejects with a retryable DialerError, nothing is retried by itself, and a retry with the same key goes through', async () => {
+    const h = createHarness()
+    await startReady(h)
+    h.backend.prepareQueue.push({ status: 503, body: { detail: { error: 'suppression_unavailable', message: "This call can't be placed right now. Try again later." } } })
+    const err = await h.dialer.call('+13475550100', { idempotencyKey: 'key-7' }).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(DialerError)
+    expect(err).toMatchObject({ code: 'suppression_unavailable', retryable: true, status: 503 })
+    await h.scheduler.advance(60_000)
+    expect(h.fetch.count('POST /calls/prepare')).toBe(1)
+    expect(h.dialer.activeCall).toBeNull()
+    const call = await h.dialer.call('+13475550100', { idempotencyKey: 'key-7' })
+    const bodies = h.fetch.requests.filter((r) => r.path === '/calls/prepare').map((r) => (r.body as { idempotency_key: string }).idempotency_key)
+    expect(bodies).toEqual(['key-7', 'key-7'])
+    expect(call.state).toBe('connecting')
+    await h.dialer.destroy()
+  })
+
   test('new Dialer() needs a tokenProvider', () => {
     expect(() => new Dialer({} as never)).toThrow(DialerError)
   })

@@ -70,6 +70,9 @@ export const DIALER_ERRORS = {
   token_call_limit: { retryable: true },
   /** The dialer token expired or was released: the SDK gets a new one through your tokenProvider. */
   token_expired: { retryable: true },
+  /** The opt-out check couldn't run (it failed or timed out), so the call was not placed (503). Retry
+   *  with the same idempotency key: it never places a second call. */
+  suppression_unavailable: { retryable: true },
   /** A line id the session asked for does not exist on the account. */
   line_not_found: { retryable: false },
   /** Anything not mapped to a code above. */
@@ -108,7 +111,7 @@ function transientFor(source: ErrorSource): DialerErrorCode {
 const SAME_CODE: ReadonlySet<string> = new Set([
   'origin_not_allowed', 'session_ended', 'account_inactive', 'rate_limited', 'call_limit_reached',
   'number_suppressed', 'line_not_allowed', 'line_unusable', 'session_mismatch', 'idempotency_key_used',
-  'idempotency_conflict', 'attempt_expired', 'token_call_limit', 'token_expired', 'line_not_found', 'line_unavailable',
+  'idempotency_conflict', 'attempt_expired', 'token_call_limit', 'token_expired', 'suppression_unavailable', 'line_not_found', 'line_unavailable',
   'call_owned_elsewhere', 'dialer_not_enabled',
 ])
 

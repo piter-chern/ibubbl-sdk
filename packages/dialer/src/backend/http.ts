@@ -2,12 +2,15 @@
 // timeouts.ts, the dialer credential, and one mapping from any failure to a
 // stable code (plan §6A error table, HTTP rows):
 //   status 0 / timeout / CORS-less 500 (fetch throws) → connection_failed
+//   401 token_expired                                  → token_expired (mint again)
 //   401 on session routes                              → session_ended
 //   429                                                → rate_limited | call_limit_reached | token_call_limit, with retry
 //   4xx with an iBubbl detail.error                    → that code (errorForApi)
-//   5xx                                                → token_unavailable (token routes) / call_failed (call routes)
+//   5xx with a stable iBubbl detail.error              → that code (e.g. 503 suppression_unavailable: the opt-out
+//                                                        check failed; retryable with the same idempotency key)
+//   other 5xx                                          → token_unavailable (token routes) / call_failed (call routes)
 
-import { callLimitRetryMs, errorForApi } from '@ibubbl/dialer-protocol'
+import { callLimitRetryMs, errorForApi, isDialerErrorCode } from '@ibubbl/dialer-protocol'
 import type { DialerErrorCode } from '@ibubbl/dialer-protocol'
 import type { Log } from '../log/logger.js'
 import type { Clock, FetchLike, ResponseLike, Scheduler } from '../platform/ports.js'
@@ -70,7 +73,7 @@ export function mapHttpFailure(
   else if (status === 401 && rawCode === 'token_expired') code = 'token_expired'
   else if (status === 401 && rawCode !== 'origin_not_allowed') code = 'session_ended'
   else if (status === 429) code = rawCode === 'call_limit_reached' || rawCode === 'token_call_limit' ? rawCode : 'rate_limited'
-  else if (status >= 500) code = kind === 'token' ? 'token_unavailable' : 'call_failed'
+  else if (status >= 500) code = rawCode && isDialerErrorCode(rawCode) ? rawCode : kind === 'token' ? 'token_unavailable' : 'call_failed'
   else code = errorForApi({ status, code: rawCode }, source)
 
   let retryAfterMs: number | null = null

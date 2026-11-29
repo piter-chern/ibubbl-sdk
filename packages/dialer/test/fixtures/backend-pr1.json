@@ -1,5 +1,5 @@
 {
-  "_source": "imessage-platform-backend origin/main a6d2884 (PR #163 + #165 by-attempt / attempt_id end): app/routers/v1_dialer_tokens.py mint(), app/routers/dialer_embed.py voice_token / _sdk_prepared / lines_for (dialer_sdk_calls.LineChoice.preview) / live_calls / call_details / ring_outcome_here, app/services/dialer_session_service.py codes. One example per shape; values are fake.",
+  "_source": "imessage-platform-backend origin/main a6d2884 (PR #163 + #165 by-attempt / attempt_id end): app/routers/v1_dialer_tokens.py mint(), app/routers/dialer_embed.py voice_token / _sdk_prepared / lines_for (dialer_sdk_calls.LineChoice.preview) / live_calls / call_details / ring_outcome_here, app/services/dialer_session_service.py codes. One example per shape; values are fake. suppression_unavailable: backend PR-2 (feat/call-suppression 0776eb1, both prepare paths).",
   "mint": {
     "token": "t_7f3c2a91d4e8.aZ9xQ2mN7pL4kR8sT1vW3yB6cD0eF5gH",
     "session_id": "4f1d2c3b-5a6e-4d7f-8a9b-0c1d2e3f4a5b",
@@ -344,6 +344,15 @@
         "detail": {
           "error": "not_found",
           "message": "No call of this dialer's for that attempt yet."
+        }
+      }
+    },
+    "suppression_unavailable": {
+      "status": 503,
+      "body": {
+        "detail": {
+          "error": "suppression_unavailable",
+          "message": "This call can't be placed right now. Try again later."
         }
       }
     }

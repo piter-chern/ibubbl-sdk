@@ -287,6 +287,11 @@ declare const DIALER_ERRORS: {
     readonly token_expired: {
         readonly retryable: true;
     };
+    /** The opt-out check couldn't run (it failed or timed out), so the call was not placed (503). Retry
+     *  with the same idempotency key: it never places a second call. */
+    readonly suppression_unavailable: {
+        readonly retryable: true;
+    };
     /** A line id the session asked for does not exist on the account. */
     readonly line_not_found: {
         readonly retryable: false;

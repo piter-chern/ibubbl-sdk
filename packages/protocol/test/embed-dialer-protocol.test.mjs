@@ -45,11 +45,11 @@ test('the error-code set is fixed: the 17 protocol-2 codes plus the SDK codes, e
     'connection_failed', 'dialer_not_enabled', 'idempotency_conflict', 'idempotency_key_used', 'invalid_number',
     'invalid_state', 'line_not_allowed', 'line_not_found', 'line_unavailable', 'line_unusable', 'link_expired',
     'link_invalid', 'link_used', 'microphone_unavailable', 'number_not_allowed', 'number_suppressed',
-    'origin_not_allowed', 'rate_limited', 'request_refused', 'session_ended', 'session_mismatch', 'token_call_limit',
-    'token_expired', 'token_unavailable', 'unknown_error',
+    'origin_not_allowed', 'rate_limited', 'request_refused', 'session_ended', 'session_mismatch', 'suppression_unavailable',
+    'token_call_limit', 'token_expired', 'token_unavailable', 'unknown_error',
   ])
   const retryable = Object.entries(DIALER_ERRORS).filter(([, v]) => v.retryable).map(([k]) => k).sort()
-  assert.deepStrictEqual(retryable, ['attempt_expired', 'call_failed', 'call_limit_reached', 'connection_failed', 'rate_limited', 'token_call_limit', 'token_expired', 'token_unavailable'])
+  assert.deepStrictEqual(retryable, ['attempt_expired', 'call_failed', 'call_limit_reached', 'connection_failed', 'rate_limited', 'suppression_unavailable', 'token_call_limit', 'token_expired', 'token_unavailable'])
   assert.deepStrictEqual(errorInfo('rate_limited'), { code: 'rate_limited', retryable: true })
   assert.deepStrictEqual(errorInfo('link_used'), { code: 'link_used', retryable: false })
   // busy / no_answer are close reasons, never error codes.

@@ -16,6 +16,7 @@ describe('the SDK codes (plan §3 / §6A)', () => {
     [410, 'attempt_expired', 'attempt_expired'],
     [429, 'token_call_limit', 'token_call_limit'],
     [401, 'token_expired', 'token_expired'],
+    [503, 'suppression_unavailable', 'suppression_unavailable'],
     [404, 'line_not_found', 'line_not_found'],
     [422, 'line_unavailable', 'line_unavailable'],
     [403, 'call_owned_elsewhere', 'call_owned_elsewhere'],
