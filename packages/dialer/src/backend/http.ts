@@ -9,6 +9,9 @@
 //   5xx with a stable iBubbl detail.error              → that code (e.g. 503 suppression_unavailable: the opt-out
 //                                                        check failed; retryable with the same idempotency key)
 //   other 5xx                                          → token_unavailable (token routes) / call_failed (call routes)
+// Every failure is logged as backend.failure at warn, except the one refusal
+// a request marks `notYet` (by-attempt's 404 not_found before the call is
+// recorded, review F9): that one goes to debug, without a mapped code.
 
 import { callLimitRetryMs, errorForApi, isDialerErrorCode } from '@ibubbl/dialer-protocol'
 import type { DialerErrorCode } from '@ibubbl/dialer-protocol'
@@ -28,6 +31,10 @@ export type RequestInit = {
   credential: string | null
   kind: RouteKind
   keepalive?: boolean
+  /** The one refusal that means "not there yet" here: its status and iBubbl's
+   *  own `detail.error`. It still rejects, but is logged at debug instead of
+   *  warn; the caller retries it and logs giving up itself. */
+  notYet?: { readonly status: number; readonly code: string }
 }
 
 /** The backend client's transport. */
@@ -143,7 +150,12 @@ export function createHttp({ baseUrl, fetch, scheduler, clock, log }: {
     }
     if (!res.ok) {
       const failure = mapHttpFailure(res.status, body, res.headers, init.kind, clock.now())
-      log.warn('backend.failure', { call, path, status: res.status, code: failure.code, request_id: failure.requestId })
+      const notYet = init.notYet
+      if (notYet && res.status === notYet.status && errorDetail(body)?.['error'] === notYet.code) {
+        log.debug('backend.failure', { call, path, status: res.status, not_yet: true, request_id: failure.requestId })
+      } else {
+        log.warn('backend.failure', { call, path, status: res.status, code: failure.code, request_id: failure.requestId })
+      }
       throw failure
     }
     return body as T
