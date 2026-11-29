@@ -242,8 +242,13 @@ const H = {
     moveTo(m, 'ringing', { earlyMedia: e.earlyMedia }, [], m.attemptId && !m.callId
       ? [{ kind: 'backend.callDetails', callRef: m.callRef, target: { attemptId: m.attemptId } }]
       : []),
+  // Answered. If the call's id is still unknown (no ringing, or its lookup found nothing yet), ask again (F10).
   acceptedOutbound: (m: CallModel, e: EventOf<'accepted'>): Step =>
-    moveTo(m, 'open', { opened: true, openedAt: e.at }, [], [emit(m, { name: 'accepted' }), timerStart(m, 'audioDeadline', AUDIO_DEADLINE_MS)]),
+    moveTo(m, 'open', { opened: true, openedAt: e.at }, [], [
+      emit(m, { name: 'accepted' }),
+      timerStart(m, 'audioDeadline', AUDIO_DEADLINE_MS),
+      ...(m.attemptId && !m.callId ? [{ kind: 'backend.callDetails', callRef: m.callRef, target: { attemptId: m.attemptId } } as const] : []),
+    ]),
   disconnected: (m: CallModel, e: EventOf<'disconnected'>): Step => {
     const { reason, error } = reasonFor(m, e.cause, e.code)
     return closeAndEnd(m, reason, error, error ? [emit(m, { name: 'error', error })] : [])
@@ -300,7 +305,15 @@ const H = {
     const info = errorInfo('connection_failed')
     return closeAndEnd(m, 'failed', info, [emit(m, { name: 'error', error: info }), { kind: 'transport.disconnect', callRef: m.callRef }])
   },
-  audioArrived: (m: CallModel): Step | null => (m.audioSeen ? null : { state: { ...m, audioSeen: true }, effects: [timerCancel(m, 'audioDeadline')] }),
+  // Audio is flowing: cancel the deadline, and clear no_audio if it was raised before audio came (F11).
+  audioArrived: (m: CallModel): Step | null => {
+    if (m.audioSeen) return null
+    const warned = m.warnings.includes(NO_AUDIO_WARNING)
+    return {
+      state: { ...m, audioSeen: true, warnings: warned ? m.warnings.filter((w) => w !== NO_AUDIO_WARNING) : m.warnings },
+      effects: [timerCancel(m, 'audioDeadline'), ...(warned ? [emit(m, { name: 'warningCleared', warning: NO_AUDIO_WARNING })] : [])],
+    }
+  },
   audioDeadline: (m: CallModel): Step | null =>
     m.audioSeen || m.warnings.includes(NO_AUDIO_WARNING)
       ? null

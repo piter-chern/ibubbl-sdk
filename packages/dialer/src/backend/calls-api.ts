@@ -67,7 +67,22 @@ export function createCallsApi({ http, credential, scheduler, registry, random, 
     linesFor: async (to) => readLinesFor(await http.request<unknown>('linesFor', '/lines/for', { method: 'POST', body: { to }, credential: cred(), kind: 'call' })),
 
     async callDetails(target, scope) {
-      const path = 'callId' in target ? `/calls/${encodeURIComponent(target.callId)}` : `/calls/by-attempt/${encodeURIComponent(target.attemptId)}`
+      if ('attemptId' in target) {
+        // Outbound: GET /calls/by-attempt/{id} (#165), retried on not-found-yet and transient failures.
+        const rule = TIMEOUTS.callByAttempt.retry
+        const path = `/calls/by-attempt/${encodeURIComponent(target.attemptId)}`
+        for (let attempt = 0; ; attempt++) {
+          try {
+            return readCallDetails(await http.request<unknown>('callByAttempt', path, { method: 'GET', credential: cred(), kind: 'call' }))
+          } catch (err) {
+            const retryable = isTransient(err) || (err instanceof BackendError && err.status === 404)
+            const wait = rule.kind === 'schedule' ? scheduledDelay(rule.delays, attempt, rule.tail) : null
+            if (!retryable || wait === null) return null
+            await sleep(scope, jittered(wait, random))
+          }
+        }
+      }
+      const path = `/calls/${encodeURIComponent(target.callId)}`
       const rule = TIMEOUTS.callDetails.retry
       for (let attempt = 0; attempt < 2; attempt++) {
         try {

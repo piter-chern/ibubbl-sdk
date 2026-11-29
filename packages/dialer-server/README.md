@@ -27,7 +27,13 @@ app.post('/my-server/ibubbl-token', async (req, res) => {
     res.json(token) // hand it to the page's tokenProvider unchanged
   } catch (err) {
     const status = err instanceof IbubblApiError && err.status ? err.status : 502
-    res.status(status).json({ error: err instanceof IbubblApiError ? err.code : 'unknown_error' })
+    // One error shape for your page's tokenProvider: { error: { code, message } }.
+    // Keep iBubbl's code: it tells the SDK whether retrying can help.
+    res.status(status).json({
+      error: err instanceof IbubblApiError
+        ? { code: err.code, message: err.message }
+        : { code: 'unknown_error', message: 'The token server failed.' },
+    })
   }
 })
 ```

@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { TWILIO_ERROR_TABLE } from './twilio-errors.js'
 import { PINNED_TWILIO_VOICE_SDK } from './twilio-internals.js'
+import { CALL_WARNINGS } from '../../api/warnings.js'
 
 const require = createRequire(import.meta.url)
 // The package's exports map hides package.json: walk up from its main entry.
@@ -85,6 +86,26 @@ describe('tripwire: @twilio/voice-sdk', () => {
     expect(deviceJs).toContain('Attempt to register when device is in state')
     expect(deviceJs).toContain('Attempt to unregister when device is in state')
     expect(deviceJs).toContain('this.emit(Device.EventName.Error, twilioError, call);')
+  })
+
+  test('F11: every voice-engine call warning in CALL_WARNINGS is one 2.18.3 can raise', () => {
+    const callJs = sdk('esm/twilio/call.js')
+    const monitor = sdk('esm/twilio/statsMonitor.js')
+    const sdkOwn = new Set(['no_audio', 'input_device_lost', 'output_device_lost'])
+    for (const w of CALL_WARNINGS) {
+      if (sdkOwn.has(w.name)) continue
+      if (w.name === 'ice-connectivity-lost') {
+        expect(callJs).toContain("this.emit('warning', 'ice-connectivity-lost');")
+        continue
+      }
+      const m = /^(high|low|constant)-(.+)$/.exec(w.name)
+      expect(m, w.name).not.toBeNull()
+      expect(callJs, w.name).toContain(`'${m?.[1] ?? ''}-'`)
+      expect(callJs, w.name).toContain(`'${m?.[2] ?? ''}'`)
+    }
+    // constant-audio-output-level is raised internally but never emitted to the app (call.js), so it isn't listed.
+    expect(callJs).toContain("if (warningName !== 'constant-audio-output-level') {")
+    expect(monitor).toContain('audioInputLevel: { minStandardDeviation')
   })
 
   test('#475: the SDK caps the signalling hold at 30 s, our hold fits', () => {

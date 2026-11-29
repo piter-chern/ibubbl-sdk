@@ -190,8 +190,12 @@ export class TwilioCallHandle implements VoiceCallHandle {
       if (n) this.#emit({ type: 'warningCleared', name: n })
     })
     on('sample', (sample) => {
-      if (this.#audioSeen) return
-      const received = (sample as { totals?: { packetsReceived?: unknown } } | null)?.totals?.packetsReceived
+      // Only audio after the answer counts (F11): an outbound call's ringback already brings packets
+      // while ringing, and a one-shot "arrived" then was dropped by the call machine (not open yet),
+      // so no_audio fired 10 s into every outbound call. `packetsReceived` is the per-second delta
+      // (statsMonitor), so this means "audio is flowing now", not "some arrived once".
+      if (this.#audioSeen || !this.#opened) return
+      const received = (sample as { packetsReceived?: unknown } | null)?.packetsReceived
       if (typeof received === 'number' && received > 0) {
         this.#audioSeen = true
         this.#emit({ type: 'audioArrived' })

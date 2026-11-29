@@ -87,7 +87,7 @@ describe('the HTTP rows of the error table', () => {
 
 describe('the timeout table, one test per entry', () => {
   test('the table has exactly the backend calls the SDK makes', () => {
-    expect(Object.keys(TIMEOUTS).sort()).toEqual(['answered', 'callDetails', 'end', 'linesFor', 'live', 'outcome', 'prepare', 'release', 'token', 'tokenProvider'])
+    expect(Object.keys(TIMEOUTS).sort()).toEqual(['answered', 'callByAttempt', 'callDetails', 'end', 'linesFor', 'live', 'outcome', 'prepare', 'release', 'token', 'tokenProvider'])
   })
 
   const timesOut = async (call: BackendCall, run: (r: ReturnType<typeof rig>) => Promise<unknown>, route: string) => {
@@ -134,13 +134,34 @@ describe('the timeout table, one test per entry', () => {
     expect(n).toBe(1)
     await r.scheduler.advance(1)
     await expect(p).resolves.toMatchObject({ id: 'c1' })
+    r.fetch.route('GET /calls/*', () => ({ status: 404, body: { detail: { error: 'not_found' } } }))
+    await expect(r.api.callDetails({ callId: 'c9' }, 'call:x')).resolves.toBeNull()
+    expect(r.fetch.requests.filter((q) => q.path === '/calls/c9')).toHaveLength(1)
+  })
+
+  test('callByAttempt (F10): 5 s; a 404 (no call yet) and transient failures retry at 1 / 2 / 4 / 8 s, then give up', async () => {
+    expect(TIMEOUTS.callByAttempt).toEqual({ timeoutMs: 5_000, retry: { kind: 'schedule', delays: [1_000, 2_000, 4_000, 8_000], tail: null, jitter: true, runOnOnline: false } })
+    const r = rig()
+    let n = 0
+    r.fetch.route('GET /calls/by-attempt/*', () => (++n <= 2 ? { status: 404, body: { detail: { error: 'not_found' } } } : { status: 200, body: { id: 'call_out', direction: 'outbound', line_id: null, line_number: null, contact_name: null, status: 'ringing' } }))
+    const p = r.api.callDetails({ attemptId: 'a1' }, 'call:x')
+    await r.scheduler.advance(500)
+    expect(n).toBe(1)
+    await r.scheduler.advance(4_000)
+    await expect(p).resolves.toMatchObject({ id: 'call_out' })
+    expect(n).toBe(3)
+    // Never found: 5 attempts (0, 1, 2, 4, 8 s), then null.
     r.fetch.route('GET /calls/by-attempt/*', () => ({ status: 404, body: { detail: { error: 'not_found' } } }))
-    await expect(r.api.callDetails({ attemptId: 'a1' }, 'call:x')).resolves.toBeNull()
-    expect(r.fetch.count('GET /calls/by-attempt/*')).toBe(1)
-    r.fetch.route('GET /calls/by-attempt/*', () => 'network-error')
-    const twice = r.api.callDetails({ attemptId: 'a1' }, 'call:x')
-    await r.scheduler.advance(2_000)
-    await expect(twice).resolves.toBeNull()
+    const before = r.fetch.count('GET /calls/by-attempt/*')
+    const never = r.api.callDetails({ attemptId: 'a2' }, 'call:y')
+    await r.scheduler.advance(30_000)
+    await expect(never).resolves.toBeNull()
+    expect(r.fetch.count('GET /calls/by-attempt/*') - before).toBe(5)
+    // A refusal other than not-found (e.g. 401) is not retried.
+    r.fetch.route('GET /calls/by-attempt/*', () => ({ status: 401, body: { detail: { error: 'session_ended' } } }))
+    const refused = r.api.callDetails({ attemptId: 'a3' }, 'call:z')
+    await r.scheduler.advance(30_000)
+    await expect(refused).resolves.toBeNull()
   })
 
   test('answered: 5 s, once after 3 s on a transient failure', async () => {

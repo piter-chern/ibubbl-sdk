@@ -325,6 +325,24 @@ describe('review fixes (adapter)', () => {
     expect(seen).toEqual([{ type: 'disconnected', cause: 'remote' }])
   })
 
+  test('F11: ringback packets before the answer don\'t count as call audio; audio after it does, once', async () => {
+    const call = new FakeTwilioCall()
+    call._status = 'connecting'
+    const handle = TwilioCallHandle.outgoing(Promise.resolve(call), '+13475550100')
+    await tick()
+    const seen: string[] = []
+    handle.on((e) => seen.push(e.type))
+    call.emit('ringing', true)
+    call.emit('sample', { packetsReceived: 50, totals: { packetsReceived: 50 } }) // ringback, before accept
+    expect(seen).toEqual(['ringing'])
+    call.emit('accept', call)
+    call.emit('sample', { packetsReceived: 0, totals: { packetsReceived: 50 } }) // cumulative > 0, but nothing this second
+    expect(seen).toEqual(['ringing', 'accepted'])
+    call.emit('sample', { packetsReceived: 48, totals: { packetsReceived: 98 } })
+    call.emit('sample', { packetsReceived: 50, totals: { packetsReceived: 148 } })
+    expect(seen).toEqual(['ringing', 'accepted', 'audioArrived'])
+  })
+
   test('7: an ignored call\'s media is not "released" (that would play Twilio\'s disconnect sound)', () => {
     const call = new FakeTwilioCall({ From: '+1' })
     const handle = TwilioCallHandle.incoming(call)
@@ -415,9 +433,10 @@ describe('calls: Twilio events through the adapter into the call machine', () =>
     call.emit('reconnecting', new Error('x'))
     call.emit('reconnected')
     call.emit('reconnected')
-    call.emit('sample', { totals: { packetsReceived: 0 } })
-    call.emit('sample', { totals: { packetsReceived: 5 } })
-    call.emit('sample', { totals: { packetsReceived: 9 } })
+    // 2.18.3's sample: packetsReceived = this second's delta, totals = cumulative (statsMonitor).
+    call.emit('sample', { packetsReceived: 0, totals: { packetsReceived: 0 } })
+    call.emit('sample', { packetsReceived: 5, totals: { packetsReceived: 5 } })
+    call.emit('sample', { packetsReceived: 4, totals: { packetsReceived: 9 } })
     call.emit('error', { code: 31009 })
     await tick()
     call.emit('cancel')

@@ -115,40 +115,61 @@ function Outbound({ dialer, snapshot, onError, log }: { dialer: Dialer; snapshot
   const [lineId, setLineId] = useState(snapshot.defaultLineId ?? snapshot.lines[0]?.id ?? '')
   const [hint, setHint] = useState('')
   const [placing, setPlacing] = useState(false)
+  // true from a number change until its preview answers: Call waits for it, so
+  // the rep sees the line the call will use before placing it.
+  const [previewing, setPreviewing] = useState(false)
+  // true once the rep picks a line by hand. Only then does call() get a lineId:
+  // otherwise iBubbl picks the line itself (the conversation's line when it can).
   const userPicked = useRef(false)
 
   // Preselect the line a call to this number would use (conversationLineFor
   // writes nothing): calling from the conversation's line keeps the contact's
-  // thread on one number. A stale answer (the number changed) is dropped.
+  // thread on one number. Every number change runs a new preview; an answer for
+  // an older number, or one that lands after a manual pick, is dropped.
   useEffect(() => {
     userPicked.current = false
     setHint('')
-    if (number.replace(/\D/g, '').length < 7) return
+    const wanted = number.replace(/\D/g, '').length >= 7
+    setPreviewing(wanted)
+    if (!wanted) return
     let current = true
+    const settle = (apply: () => void) => {
+      if (!current || userPicked.current) return
+      apply()
+      setPreviewing(false)
+    }
     const timer = setTimeout(() => {
-      dialer.conversationLineFor(number).then((preview) => {
-        if (!current) return
+      dialer.conversationLineFor(number).then((preview) => settle(() => {
         const id = preview.line?.id
-        if (id && !userPicked.current && snapshot.lines.some((l) => l.id === id)) setLineId(id)
+        if (id && dialer.getSnapshot().lines.some((l) => l.id === id)) setLineId(id)
         if (preview.reason === 'line_not_allowed') setHint('This contact\'s conversation is on a line this page may not use: pick a line.')
         else if (preview.reason === 'line_unusable') setHint('This contact\'s conversation line can\'t call right now: pick another line.')
         else if (preview.conversationLine && id === preview.conversationLine.id) setHint('Preselected: the line this contact\'s conversation is on.')
         else if (id) setHint('Preselected: the line a call would use.')
-      }, (err: unknown) => {
-        if (current && !(err instanceof DialerError && err.code === 'invalid_number')) log(`line preview failed: ${describe(err)}`)
-      })
+      }), (err: unknown) => settle(() => {
+        // A failed preview doesn't block the call: call() reports its own error.
+        if (!(err instanceof DialerError && err.code === 'invalid_number')) log(`line preview failed: ${describe(err)}`)
+      }))
     }, 300)
     return () => {
       current = false
       clearTimeout(timer)
     }
-  }, [dialer, number, snapshot.lines, log])
+  }, [dialer, number, log])
+
+  // A manual pick wins: a preview still on its way is dropped, and Call stops waiting.
+  const pickLine = (id: string) => {
+    userPicked.current = true
+    setLineId(id)
+    setHint('')
+    setPreviewing(false)
+  }
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     setPlacing(true)
     try {
-      const call = await dialer.call(number, lineId ? { lineId } : {})
+      const call = await dialer.call(number, userPicked.current && lineId ? { lineId } : {})
       log(`calling ${call.remoteNumber}`)
     } catch (err) {
       onError(err) // line_not_allowed, number_suppressed, CallLimitReachedError…
@@ -164,12 +185,12 @@ function Outbound({ dialer, snapshot, onError, log }: { dialer: Dialer; snapshot
         <label>Number <input type="tel" autoComplete="off" placeholder="+1 347 555 0100" required value={number} onChange={(e) => setNumber(e.target.value)} /></label>
         <label>
           Calling from{' '}
-          <select value={lineId} onChange={(e) => { userPicked.current = true; setLineId(e.target.value) }}>
+          <select value={lineId} onChange={(e) => pickLine(e.target.value)}>
             {snapshot.lines.map((l) => <option key={l.id} value={l.id}>{l.number}</option>)}
           </select>
         </label>
         {hint && <p className="hint">{hint}</p>}
-        <button type="submit" disabled={placing}>Call</button>
+        <button type="submit" disabled={placing || previewing}>Call</button>
       </form>
     </section>
   )

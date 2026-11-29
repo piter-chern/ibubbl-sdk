@@ -14,6 +14,7 @@ export type BackendCall =
   | 'prepare'
   | 'linesFor'
   | 'callDetails'
+  | 'callByAttempt'
   | 'answered'
   | 'outcome'
   | 'end'
@@ -42,6 +43,9 @@ export const TIMEOUTS: Readonly<Record<BackendCall, TimeoutRule>> = {
   prepare: { timeoutMs: 10_000, retry: { kind: 'none' } },
   linesFor: { timeoutMs: 5_000, retry: { kind: 'none' } },
   callDetails: { timeoutMs: 5_000, retry: { kind: 'once', afterMs: CALL_DETAILS_RETRY_MS } },
+  // An outbound call's id (F10): the attempt's call id may not be written yet when the SDK first asks,
+  // so a 404 is retried too, at 1 / 2 / 4 / 8 s (jittered), then given up (it is asked again at open).
+  callByAttempt: { timeoutMs: 5_000, retry: { kind: 'schedule', delays: [1_000, 2_000, 4_000, 8_000], tail: null, jitter: true, runOnOnline: false } },
   answered: { timeoutMs: 5_000, retry: { kind: 'once', afterMs: ANSWERED_RETRY_MS } },
   outcome: { timeoutMs: RING_OUTCOME_DEADLINE_MS, retry: { kind: 'deadline', attemptsAtMs: [0, RING_OUTCOME_RETRY_MS], deadlineMs: RING_OUTCOME_DEADLINE_MS } },
   end: { timeoutMs: 12_000, retry: { kind: 'schedule', delays: END_RETRY_DELAYS_MS, tail: null, jitter: true, runOnOnline: true } },

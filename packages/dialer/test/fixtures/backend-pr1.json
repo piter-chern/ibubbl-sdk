@@ -18,6 +18,8 @@
     "default_line_id": "1b7a3f50-1111-4c2e-9d3a-6f0e8b2c1a01",
     "inbound": true,
     "max_calls_per_token": 10,
+    "play_incoming_ringtone": true,
+    "debug_log": false,
     "allowance": {
       "mode": "enforce",
       "resets_at": "2026-11-29T05:00:00Z",

@@ -113,28 +113,40 @@ type DialerSnapshot = {
 
 /** A line in the "Calling from" preview. */
 type PreviewLine = {
+    /** The line's id (pass it as `lineId` to `dialer.call()`). */
     readonly id: string;
-    /** null when the line is no longer this account's (it changed hands). */
+    /** Its number (E.164); null when the line is no longer this account's (it changed hands). */
     readonly number: string | null;
-    /** This session may call from it. */
+    /** This dialer session may call from it (it is one of the token's `line_ids`). */
     readonly allowed: boolean;
-    /** It can place calls now. */
+    /** It can place calls now (active and voice-enabled). */
     readonly usable: boolean;
 };
-/** Which line a call would use, and why (conversationLineFor()). */
+/** A line the backend suggests calling from instead. */
+type LineCandidate = {
+    /** The line's id (pass it as `lineId`). */
+    readonly id: string;
+    /** Its number (E.164), or null. */
+    readonly number: string | null;
+};
+/** Which line a call to a number would use, and why (`conversationLineFor()`); writes nothing. */
 type LinePreview = {
-    /** The line a call with no lineId would dial from, or null (see `reason`). */
+    /** The line a call with no `lineId` would dial from, or null when none can (see `reason`). */
     readonly line: {
         readonly id: string;
         readonly number: string | null;
     } | null;
+    /** True when `line` is set: a call with no `lineId` would go through. False: pass a `lineId` (e.g. `candidate.id`) or the call is refused with `reason`. */
     readonly usable: boolean;
-    /** `line_not_allowed` or `line_unusable` when `line` is null. */
+    /** Why `line` is null: `line_not_allowed` (the conversation's line isn't one of this session's) or `line_unusable` (it can't place calls now). Null when usable. */
     readonly reason: string | null;
-    /** A line to offer instead, when there is one. */
-    readonly candidate: Readonly<Record<string, unknown>> | null;
+    /** A line of this session to offer instead (for example the texting line, else the default line), or null. */
+    readonly candidate: LineCandidate | null;
+    /** The line the existing conversation with this number is on, or null when there is no conversation yet. Preselect it: calling from it keeps the contact on one number. */
     readonly conversationLine: PreviewLine | null;
+    /** The line this contact texts with (the live texting binding), or null. A new conversation goes on it. */
     readonly textingLine: PreviewLine | null;
+    /** The session's default line (the mint's `default_line_id`), or null when it isn't usable. */
     readonly defaultLine: PreviewLine | null;
 };
 
@@ -201,6 +213,25 @@ declare class AudioBlockedError extends DialerError {
     constructor(message?: string);
 }
 
+/** One warning: its name, what it means, and what to show. */
+type WarningInfo<N extends string = string> = {
+    readonly name: N;
+    readonly meaning: string;
+    readonly ui: string;
+};
+/**
+ * Every call warning. The network and audio quality ones come from the voice
+ * engine's own call monitoring (it raises and clears them); the last three are
+ * the SDK's.
+ */
+declare const CALL_WARNINGS: readonly [WarningInfo<"high-rtt">, WarningInfo<"low-mos">, WarningInfo<"high-jitter">, WarningInfo<"high-packet-loss">, WarningInfo<"high-packets-lost-fraction">, WarningInfo<"low-bytes-received">, WarningInfo<"low-bytes-sent">, WarningInfo<"constant-audio-input-level">, WarningInfo<"ice-connectivity-lost">, WarningInfo<"no_audio">, WarningInfo<"input_device_lost">, WarningInfo<"output_device_lost">];
+/** Every dialer warning. */
+declare const DIALER_WARNINGS: readonly [WarningInfo<"registration_lost">, WarningInfo<"offline">, WarningInfo<"audio_blocked">, WarningInfo<"session_mismatch">, WarningInfo<"input_device_lost">, WarningInfo<"output_device_lost">, WarningInfo<"destroy_while_ringing">];
+/** A call warning's name. */
+type CallWarningName = (typeof CALL_WARNINGS)[number]['name'];
+/** A dialer warning's name. */
+type DialerWarningName = (typeof DIALER_WARNINGS)[number]['name'];
+
 /** How a call ended. */
 type CallClosedInfo = {
     /** The one close reason. */
@@ -224,17 +255,17 @@ type CallEvents = {
     closed: [info: CallClosedInfo];
     /** Mute changed. */
     mute: [muted: boolean];
-    /** A quality or device warning started (e.g. `high-jitter`, `input_device_lost`, `no_audio`). */
-    warning: [warning: string];
+    /** A quality or device warning started; every name, its meaning and a suggested UI are in `CALL_WARNINGS`. */
+    warning: [warning: CallWarningName | (string & {})];
     /** A warning ended. */
-    warningCleared: [warning: string];
+    warningCleared: [warning: CallWarningName | (string & {})];
     /** Something went wrong; an error alone never ends an answered call. */
     error: [error: DialerError];
 };
 /** One call, inbound or outbound. Get it from `dialer.call()`, the `incoming` event or `dialer.activeCall`. */
 declare class Call {
     #private;
-    /** The backend's calls.id (the same id as /v1/calls, call.* webhooks and the event feed); null until known. */
+    /** The backend's calls.id (the same id as /v1/calls, call.* webhooks and the event feed). Inbound: known at `incoming`. Outbound: filled by `open` at the latest (usually at `ringing`); a snapshot change announces it. */
     get id(): string | null;
     /** inbound or outbound. */
     get direction(): CallDirection;
@@ -329,6 +360,25 @@ type DialerOptions = {
     readonly apiBaseUrl?: string;
 };
 
+/** The `limitReached` payload: a calling limit is reached. */
+type LimitReachedInfo = {
+    /** The limits as the backend last reported them (null when it couldn't read them). */
+    readonly allowance: CallAllowance | null;
+    /** The refusal that hit the limit (a CallLimitReachedError, with `limit`, `retryAt`, `retryInS`), or null when only the allowance says the limit is reached. */
+    readonly error: DialerError | null;
+};
+/** The `audio` payload. */
+type AudioInfo = {
+    /** The browser lets the SDK play audio now (its AudioContext is `running`). False: the ringtone is silent; offer `enableAudio()` from a click. */
+    readonly playable: boolean;
+};
+/** The `tokenRefreshFailed` payload: one failed attempt; the SDK retries by itself. */
+type TokenRefreshFailedInfo = {
+    /** Why it failed (`token_unavailable`, `rate_limited`, `connection_failed`, …). */
+    readonly error: DialerError;
+    /** When the next attempt runs, in ms (null when none is scheduled). */
+    readonly retryInMs: number | null;
+};
 /** Dialer events and their listener arguments. */
 type DialerEvents = {
     /** Calls can be placed and received. */
@@ -338,34 +388,27 @@ type DialerEvents = {
     /** The calling limits changed. */
     allowance: [allowance: CallAllowance];
     /** A calling limit is reached (calls are refused until it frees up). */
-    limitReached: [info: {
-        readonly allowance: CallAllowance | null;
-        readonly error: DialerError | null;
-    }];
+    limitReached: [info: LimitReachedInfo];
     /** Whether the browser lets the SDK play audio changed (or was first read). */
-    audio: [info: {
-        readonly playable: boolean;
-    }];
-    /** The same user's live calls changed. */
+    audio: [info: AudioInfo];
+    /** The same user's live calls changed (this tab's own answered call included, `ownedHere: true`). */
     liveCalls: [calls: readonly LiveCall[]];
     /**
-     * A dialer warning started: `registration_lost`, `offline`, `audio_blocked`, `session_mismatch`,
-     * `input_device_lost`, `output_device_lost`, `destroy_while_ringing` (destroy() ended a ringing
-     * call's ring for everyone: create the Dialer once at the app root).
+     * A dialer warning started; every name, its meaning and a suggested UI are in `DIALER_WARNINGS`:
+     * `registration_lost`, `offline`, `audio_blocked`, `session_mismatch`, `input_device_lost`,
+     * `output_device_lost`, `destroy_while_ringing` (destroy() ended a ringing call's ring for
+     * everyone: create the Dialer once at the app root).
      *
      * `audio_blocked` fires at `ready` and at each `incoming` while the browser won't play audio: the
      * ringtone is silent (calls still work, and answered audio still plays). It happens when `start()`
      * ran before the voice engine loaded, or in a browser that needs a fresh click (Safari). Show an
      * "Enable sound" button whose click calls `enableAudio()`.
      */
-    warning: [warning: string];
+    warning: [warning: DialerWarningName | (string & {})];
     /** A dialer warning ended. */
-    warningCleared: [warning: string];
+    warningCleared: [warning: DialerWarningName | (string & {})];
     /** A token refresh failed; the SDK retries by itself. */
-    tokenRefreshFailed: [info: {
-        readonly error: DialerError;
-        readonly retryInMs: number | null;
-    }];
+    tokenRefreshFailed: [info: TokenRefreshFailedInfo];
     /** Something went wrong (a fatal one also moves the dialer to `stopped`). */
     error: [error: DialerError];
     /** destroy() finished. */
@@ -453,7 +496,7 @@ declare class Dialer {
     get audioPlayable(): boolean;
     /** The dialer session id (pass it to your tokenProvider's server). */
     get sessionId(): string | null;
-    /** The same user's live calls, here and elsewhere. */
+    /** The same user's answered live calls: this tab's own (`ownedHere: true`, at once) and other tabs' (`ownedHere: false`, from a 30 s poll). */
     get liveCalls(): readonly LiveCall[];
     /** Ends a live call by id; CallOwnedElsewhereError when another tab or user owns it. */
     endLiveCall(callId: string): Promise<void>;
@@ -479,5 +522,5 @@ declare class Dialer {
     off<K extends keyof DialerEvents>(event: K, listener: (...args: DialerEvents[K]) => void): void;
 }
 
-export { AudioBlockedError, Call, CallLimitReachedError, CallOwnedElsewhereError, Dialer, DialerError, RateLimitedError };
-export type { AudioDevice, AudioDevices, CallClosedInfo, CallEvents, CallOptions, CallSnapshot, ConversationLine, DialerEvents, DialerLogEntry, DialerLogLevel, DialerLogger, DialerOptions, DialerSnapshot, DialerStatus, LinePreview, LiveCall, PreviewLine, TokenRequest, TokenResponse };
+export { AudioBlockedError, CALL_WARNINGS, Call, CallLimitReachedError, CallOwnedElsewhereError, DIALER_WARNINGS, Dialer, DialerError, RateLimitedError };
+export type { AudioDevice, AudioDevices, AudioInfo, CallClosedInfo, CallEvents, CallOptions, CallSnapshot, CallWarningName, ConversationLine, DialerEvents, DialerLogEntry, DialerLogLevel, DialerLogger, DialerOptions, DialerSnapshot, DialerStatus, DialerWarningName, LimitReachedInfo, LineCandidate, LinePreview, LiveCall, PreviewLine, TokenRefreshFailedInfo, TokenRequest, TokenResponse, WarningInfo };

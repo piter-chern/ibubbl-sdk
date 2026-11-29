@@ -45,26 +45,39 @@ export function readPrepared(v: unknown): Prepared {
 
 /** A line in the "Calling from" preview. */
 export type PreviewLine = {
+  /** The line's id (pass it as `lineId` to `dialer.call()`). */
   readonly id: string
-  /** null when the line is no longer this account's (it changed hands). */
+  /** Its number (E.164); null when the line is no longer this account's (it changed hands). */
   readonly number: string | null
-  /** This session may call from it. */
+  /** This dialer session may call from it (it is one of the token's `line_ids`). */
   readonly allowed: boolean
-  /** It can place calls now. */
+  /** It can place calls now (active and voice-enabled). */
   readonly usable: boolean
 }
 
-/** Which line a call would use, and why (conversationLineFor()). */
+/** A line the backend suggests calling from instead. */
+export type LineCandidate = {
+  /** The line's id (pass it as `lineId`). */
+  readonly id: string
+  /** Its number (E.164), or null. */
+  readonly number: string | null
+}
+
+/** Which line a call to a number would use, and why (`conversationLineFor()`); writes nothing. */
 export type LinePreview = {
-  /** The line a call with no lineId would dial from, or null (see `reason`). */
+  /** The line a call with no `lineId` would dial from, or null when none can (see `reason`). */
   readonly line: { readonly id: string; readonly number: string | null } | null
+  /** True when `line` is set: a call with no `lineId` would go through. False: pass a `lineId` (e.g. `candidate.id`) or the call is refused with `reason`. */
   readonly usable: boolean
-  /** `line_not_allowed` or `line_unusable` when `line` is null. */
+  /** Why `line` is null: `line_not_allowed` (the conversation's line isn't one of this session's) or `line_unusable` (it can't place calls now). Null when usable. */
   readonly reason: string | null
-  /** A line to offer instead, when there is one. */
-  readonly candidate: Readonly<Record<string, unknown>> | null
+  /** A line of this session to offer instead (for example the texting line, else the default line), or null. */
+  readonly candidate: LineCandidate | null
+  /** The line the existing conversation with this number is on, or null when there is no conversation yet. Preselect it: calling from it keeps the contact on one number. */
   readonly conversationLine: PreviewLine | null
+  /** The line this contact texts with (the live texting binding), or null. A new conversation goes on it. */
   readonly textingLine: PreviewLine | null
+  /** The session's default line (the mint's `default_line_id`), or null when it isn't usable. */
   readonly defaultLine: PreviewLine | null
 }
 
@@ -79,7 +92,7 @@ export function readLinesFor(v: unknown): LinePreview {
     line,
     usable: v['usable'],
     reason: strOrNull(v['reason']),
-    candidate: isObj(v['candidate']) ? v['candidate'] : null,
+    candidate: isObj(v['candidate']) && str(v['candidate']['id']) ? { id: v['candidate']['id'] as string, number: strOrNull(v['candidate']['number']) } : null,
     conversationLine: previewLine(v['conversation_line']),
     textingLine: previewLine(v['texting_line']),
     defaultLine: previewLine(v['default_line']),

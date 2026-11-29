@@ -13,7 +13,13 @@ const dialer = new Dialer({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sessionId, reason }),
     })
-    return res.json()
+    const body = await res.json().catch(() => null)
+    if (!res.ok) {
+      // Your server answers errors as { error: { code, message } } (see @ibubbl/dialer-server).
+      // Keeping iBubbl's code tells the SDK whether to retry (rate_limited) or stop (dialer_not_enabled).
+      throw Object.assign(new Error(body?.error?.message ?? `Token server: ${res.status}`), { code: body?.error?.code })
+    }
+    return body
   },
 })
 

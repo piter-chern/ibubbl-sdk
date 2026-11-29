@@ -15,7 +15,30 @@ import { Call } from './call.js'
 import { DialerError, toDialerError } from './errors.js'
 import { TypedEmitter } from './events.js'
 import { resolveOptions } from './options.js'
+import type { DialerWarningName } from './warnings.js'
 import type { DialerOptions } from './options.js'
+
+/** The `limitReached` payload: a calling limit is reached. */
+export type LimitReachedInfo = {
+  /** The limits as the backend last reported them (null when it couldn't read them). */
+  readonly allowance: CallAllowance | null
+  /** The refusal that hit the limit (a CallLimitReachedError, with `limit`, `retryAt`, `retryInS`), or null when only the allowance says the limit is reached. */
+  readonly error: DialerError | null
+}
+
+/** The `audio` payload. */
+export type AudioInfo = {
+  /** The browser lets the SDK play audio now (its AudioContext is `running`). False: the ringtone is silent; offer `enableAudio()` from a click. */
+  readonly playable: boolean
+}
+
+/** The `tokenRefreshFailed` payload: one failed attempt; the SDK retries by itself. */
+export type TokenRefreshFailedInfo = {
+  /** Why it failed (`token_unavailable`, `rate_limited`, `connection_failed`, …). */
+  readonly error: DialerError
+  /** When the next attempt runs, in ms (null when none is scheduled). */
+  readonly retryInMs: number | null
+}
 
 /** Dialer events and their listener arguments. */
 export type DialerEvents = {
@@ -26,26 +49,27 @@ export type DialerEvents = {
   /** The calling limits changed. */
   allowance: [allowance: CallAllowance]
   /** A calling limit is reached (calls are refused until it frees up). */
-  limitReached: [info: { readonly allowance: CallAllowance | null; readonly error: DialerError | null }]
+  limitReached: [info: LimitReachedInfo]
   /** Whether the browser lets the SDK play audio changed (or was first read). */
-  audio: [info: { readonly playable: boolean }]
-  /** The same user's live calls changed. */
+  audio: [info: AudioInfo]
+  /** The same user's live calls changed (this tab's own answered call included, `ownedHere: true`). */
   liveCalls: [calls: readonly LiveCall[]]
   /**
-   * A dialer warning started: `registration_lost`, `offline`, `audio_blocked`, `session_mismatch`,
-   * `input_device_lost`, `output_device_lost`, `destroy_while_ringing` (destroy() ended a ringing
-   * call's ring for everyone: create the Dialer once at the app root).
+   * A dialer warning started; every name, its meaning and a suggested UI are in `DIALER_WARNINGS`:
+   * `registration_lost`, `offline`, `audio_blocked`, `session_mismatch`, `input_device_lost`,
+   * `output_device_lost`, `destroy_while_ringing` (destroy() ended a ringing call's ring for
+   * everyone: create the Dialer once at the app root).
    *
    * `audio_blocked` fires at `ready` and at each `incoming` while the browser won't play audio: the
    * ringtone is silent (calls still work, and answered audio still plays). It happens when `start()`
    * ran before the voice engine loaded, or in a browser that needs a fresh click (Safari). Show an
    * "Enable sound" button whose click calls `enableAudio()`.
    */
-  warning: [warning: string]
+  warning: [warning: DialerWarningName | (string & {})]
   /** A dialer warning ended. */
-  warningCleared: [warning: string]
+  warningCleared: [warning: DialerWarningName | (string & {})]
   /** A token refresh failed; the SDK retries by itself. */
-  tokenRefreshFailed: [info: { readonly error: DialerError; readonly retryInMs: number | null }]
+  tokenRefreshFailed: [info: TokenRefreshFailedInfo]
   /** Something went wrong (a fatal one also moves the dialer to `stopped`). */
   error: [error: DialerError]
   /** destroy() finished. */
@@ -219,7 +243,7 @@ export class Dialer {
     return this.#engine.getSnapshot().sessionId
   }
 
-  /** The same user's live calls, here and elsewhere. */
+  /** The same user's answered live calls: this tab's own (`ownedHere: true`, at once) and other tabs' (`ownedHere: false`, from a 30 s poll). */
   get liveCalls(): readonly LiveCall[] {
     return this.#engine.getSnapshot().liveCalls
   }

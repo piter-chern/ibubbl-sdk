@@ -4,12 +4,14 @@
  * @packageDocumentation
  */
 export { Dialer } from './api/dialer.js'
-export type { CallOptions, ConversationLine, DialerEvents } from './api/dialer.js'
+export type { AudioInfo, CallOptions, ConversationLine, DialerEvents, LimitReachedInfo, TokenRefreshFailedInfo } from './api/dialer.js'
+export { CALL_WARNINGS, DIALER_WARNINGS } from './api/warnings.js'
+export type { CallWarningName, DialerWarningName, WarningInfo } from './api/warnings.js'
 export { Call } from './api/call.js'
 export type { CallClosedInfo, CallEvents } from './api/call.js'
 export { AudioBlockedError, CallLimitReachedError, CallOwnedElsewhereError, DialerError, RateLimitedError } from './api/errors.js'
 export type { DialerLogEntry, DialerLogger, DialerLogLevel, DialerOptions, TokenRequest, TokenResponse } from './api/options.js'
 export type {
   AudioDevice, AudioDevices, CallAllowance, CallDirection, CallSnapshot, CallState, CloseReason, DialerErrorCode, DialerLine,
-  DialerSnapshot, DialerStatus, LinePreview, LiveCall, PreviewLine,
+  DialerSnapshot, DialerStatus, LineCandidate, LinePreview, LiveCall, PreviewLine,
 } from './api/snapshot.js'

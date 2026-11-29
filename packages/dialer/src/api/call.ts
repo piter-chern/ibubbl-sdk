@@ -8,6 +8,7 @@ import type { CallSnapshot } from '../engine/snapshot-store.js'
 import type { CallPublicEvent } from '../state/effects.js'
 import { DialerError, toDialerError } from './errors.js'
 import { TypedEmitter } from './events.js'
+import type { CallWarningName } from './warnings.js'
 
 /** How a call ended. */
 export type CallClosedInfo = {
@@ -33,10 +34,10 @@ export type CallEvents = {
   closed: [info: CallClosedInfo]
   /** Mute changed. */
   mute: [muted: boolean]
-  /** A quality or device warning started (e.g. `high-jitter`, `input_device_lost`, `no_audio`). */
-  warning: [warning: string]
+  /** A quality or device warning started; every name, its meaning and a suggested UI are in `CALL_WARNINGS`. */
+  warning: [warning: CallWarningName | (string & {})]
   /** A warning ended. */
-  warningCleared: [warning: string]
+  warningCleared: [warning: CallWarningName | (string & {})]
   /** Something went wrong; an error alone never ends an answered call. */
   error: [error: DialerError]
 }
@@ -68,7 +69,7 @@ export class Call {
     return this.#last
   }
 
-  /** The backend's calls.id (the same id as /v1/calls, call.* webhooks and the event feed); null until known. */
+  /** The backend's calls.id (the same id as /v1/calls, call.* webhooks and the event feed). Inbound: known at `incoming`. Outbound: filled by `open` at the latest (usually at `ringing`); a snapshot change announces it. */
   get id(): string | null {
     return this.#snap.id
   }

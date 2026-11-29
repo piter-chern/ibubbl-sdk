@@ -73,6 +73,7 @@ const ui = {
   number: el('number', HTMLInputElement),
   line: el('line', HTMLSelectElement),
   lineHint: el('line-hint', HTMLParagraphElement),
+  call: el('call', HTMLButtonElement),
   incoming: el('incoming', HTMLElement),
   incomingList: el('incoming-list', HTMLUListElement),
   active: el('active', HTMLElement),
@@ -165,7 +166,12 @@ dialer.on('limitReached', ({ error }) => log(`limit reached${error ? `: ${descri
 // ---- outbound: the "Calling from" picker -----------------------------------------
 
 let linesShown = ''
+// true once the rep picks a line by hand. Only then does call() get a lineId:
+// otherwise iBubbl picks the line itself (the conversation's line when it can).
 let userPickedLine = false
+// true from a number change until its preview answers: Call waits for it, so
+// the rep sees the line the call will use before placing it.
+let previewPending = false
 let previewSeq = 0
 /** @type {ReturnType<typeof setTimeout> | undefined} */
 let previewTimer
@@ -178,34 +184,50 @@ function renderLines() {
   ui.line.replaceChildren(...lines.map((l) => new Option(l.number, l.id, false, l.id === defaultLineId)))
 }
 
+// A manual pick wins: a preview still on its way is dropped, and Call stops waiting.
 ui.line.onchange = () => {
   userPickedLine = true
+  previewPending = false
+  ui.lineHint.textContent = ''
+  render()
 }
 
 // Ask iBubbl which line a call to this number would use (it writes nothing)
 // and preselect it: calling from the conversation's line keeps the contact's
-// thread on one number.
+// thread on one number. Every number change runs a new preview.
 ui.number.oninput = () => {
   userPickedLine = false
+  ++previewSeq // an answer for the previous number is now stale
+  ui.lineHint.textContent = ''
   clearTimeout(previewTimer)
-  previewTimer = setTimeout(previewLine, 300)
+  previewPending = dialer.isReady && ui.number.value.replace(/\D/g, '').length >= 7
+  if (previewPending) previewTimer = setTimeout(previewLine, 300)
+  render()
 }
 
 async function previewLine() {
-  const number = ui.number.value.trim()
   const seq = ++previewSeq
-  ui.lineHint.textContent = ''
-  if (!dialer.isReady || number.replace(/\D/g, '').length < 7) return
+  /** @param {() => void} apply */
+  const settle = (apply) => {
+    if (seq !== previewSeq || userPickedLine) return // stale, or the rep picked by hand
+    apply()
+    previewPending = false
+    render()
+  }
   try {
-    const preview = await dialer.conversationLineFor(number)
-    if (seq !== previewSeq) return // the number changed meanwhile
-    if (preview.line && !userPickedLine && [...ui.line.options].some((o) => o.value === preview.line?.id)) ui.line.value = preview.line.id
-    if (preview.reason === 'line_not_allowed') ui.lineHint.textContent = 'This contact\'s conversation is on a line this page may not use: pick a line.'
-    else if (preview.reason === 'line_unusable') ui.lineHint.textContent = 'This contact\'s conversation line can\'t call right now: pick another line.'
-    else if (preview.conversationLine && preview.line?.id === preview.conversationLine.id) ui.lineHint.textContent = 'Preselected: the line this contact\'s conversation is on.'
-    else if (preview.line) ui.lineHint.textContent = 'Preselected: the line a call would use.'
+    const preview = await dialer.conversationLineFor(ui.number.value.trim())
+    settle(() => {
+      if (preview.line && [...ui.line.options].some((o) => o.value === preview.line?.id)) ui.line.value = preview.line.id
+      if (preview.reason === 'line_not_allowed') ui.lineHint.textContent = 'This contact\'s conversation is on a line this page may not use: pick a line.'
+      else if (preview.reason === 'line_unusable') ui.lineHint.textContent = 'This contact\'s conversation line can\'t call right now: pick another line.'
+      else if (preview.conversationLine && preview.line?.id === preview.conversationLine.id) ui.lineHint.textContent = 'Preselected: the line this contact\'s conversation is on.'
+      else if (preview.line) ui.lineHint.textContent = 'Preselected: the line a call would use.'
+    })
   } catch (err) {
-    if (seq === previewSeq && !(err instanceof DialerError && err.code === 'invalid_number')) log(`line preview failed: ${describe(err)}`)
+    // A failed preview doesn't block the call: call() reports its own error.
+    settle(() => {
+      if (!(err instanceof DialerError && err.code === 'invalid_number')) log(`line preview failed: ${describe(err)}`)
+    })
   }
 }
 
@@ -213,7 +235,7 @@ ui.form.addEventListener('submit', async (event) => {
   event.preventDefault()
   clearError()
   try {
-    const call = await dialer.call(ui.number.value, ui.line.value ? { lineId: ui.line.value } : {})
+    const call = await dialer.call(ui.number.value, userPickedLine && ui.line.value ? { lineId: ui.line.value } : {})
     watch(call)
   } catch (err) {
     showError(err) // line_not_allowed, number_suppressed, CallLimitReachedError…
@@ -288,7 +310,7 @@ function render() {
 
   const active = dialer.activeCall
   ui.active.hidden = !active
-  ui.form.querySelector('button')?.toggleAttribute('disabled', !!active)
+  ui.call.disabled = !!active || previewPending
   if (active) {
     ui.activeWho.textContent = `${active.direction === 'inbound' ? 'From' : 'To'} ${active.contactName ?? active.remoteNumber}${active.lineNumber ? ` on ${active.lineNumber}` : ''}`
     ui.activeState.textContent = active.state

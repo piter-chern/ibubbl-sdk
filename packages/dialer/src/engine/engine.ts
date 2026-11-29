@@ -128,6 +128,9 @@ export const RINGING_PROMPT = 'A call is ringing. If you leave, the caller goes 
 /** The one-time console warning for destroy() during a ring (R7-1). */
 export const DESTROY_WHILE_RINGING_MESSAGE = 'destroy() during a ringing call ends the ring for every rep and the dashboard; create the Dialer once at the app root'
 
+/** How often other tabs' live calls are polled (this tab's own are listed at once). */
+export const LIVE_CALLS_POLL_MS = 30_000
+
 /** How long start() waits for another tab to claim a stored session. */
 export const DUPLICATE_TAB_PROBE_MS = 100
 /** Recently closed calls kept so Call objects can still read their end. */
@@ -189,7 +192,13 @@ export function createEngineCore(deps: EngineDeps): Engine {
   let defaultLineId: string | null = null
   let sessionId: string | null = null
   let allowance: CallAllowance | null = null
+  /** Other tabs' (and the server's view of this tab's) live calls, from the last /calls/live poll. */
+  let serverLive: readonly LiveCall[] = []
+  /** The merged list last published (stable object until its content changes). */
   let liveCalls: readonly LiveCall[] = []
+  let liveSignature = ''
+  const ownLiveCache = new Map<string, LiveCall>()
+  let livePollStarted = false
   let ignoredEvents = 0
   let duplicateTab = false
   let promptArmed = false
@@ -198,6 +207,7 @@ export function createEngineCore(deps: EngineDeps): Engine {
   const timers = new Map<string, Cancel>()
   const pendingCalls = new Map<string, { resolve: (ref: string) => void; reject: (e: EngineFailure) => void }>()
   const prepareErrors = new Map<string, BackendError>()
+  const detailsInFlight = new Set<string>()
   const readyWaiters: Waiter[] = []
   const throttle = createErrorThrottle()
   let audioWatch: Cancel | null = null
@@ -288,7 +298,7 @@ export function createEngineCore(deps: EngineDeps): Engine {
       audioPlayable: audio.playable(),
       activeCall: active ? callSnapshot(active.model) : null,
       incomingCalls: incoming.map((c) => callSnapshot(c.model)),
-      liveCalls,
+      liveCalls: mergedLiveCalls(),
       warnings: dialer.warnings,
       ignoredEvents,
       error: dialer.error,
@@ -363,6 +373,35 @@ export function createEngineCore(deps: EngineDeps): Engine {
     log.debug(event, fields)
   }
 
+  /** This tab's answered calls (F13: listed at once, from local state) plus the server's rows for
+   *  other tabs. A server row for one of this tab's calls (live or just closed) is dropped: local
+   *  state is newer. Returns the same array until the content changes. */
+  function mergedLiveCalls(): readonly LiveCall[] {
+    const own: LiveCall[] = []
+    for (const c of calls.values()) {
+      const m = c.model
+      if (!m.opened || !m.callId || m.status === 'closed') continue
+      const key = `${m.callId}|${m.direction}|${m.lineNumber ?? ''}`
+      let row = ownLiveCache.get(key)
+      if (!row) {
+        row = Object.freeze({ id: m.callId, direction: m.direction, lineNumber: m.lineNumber, ownedHere: true })
+        ownLiveCache.set(key, row)
+      }
+      own.push(row)
+    }
+    const local = new Set<string>(own.map((r) => r.id))
+    for (const m of recent.values()) if (m.callId) local.add(m.callId)
+    const next = [...own, ...serverLive.filter((r) => !local.has(r.id))]
+    const signature = next.map((r) => `${r.id}|${r.direction}|${r.lineNumber ?? ''}|${r.ownedHere ? 1 : 0}`).join(',')
+    if (signature !== liveSignature) {
+      liveSignature = signature
+      liveCalls = next
+      for (const key of [...ownLiveCache.keys()]) if (!own.some((r) => `${r.id}|${r.direction}|${r.lineNumber ?? ''}` === key)) ownLiveCache.delete(key)
+      emitDialer({ name: 'liveCalls', calls: next })
+    }
+    return liveCalls
+  }
+
   function afterDrain() {
     const ringing = [...calls.values()].some((c) => c.model.status === 'incoming')
     const arm = options.protectRinging && ringing
@@ -418,6 +457,7 @@ export function createEngineCore(deps: EngineDeps): Engine {
     recent.set(callRef, entry.model)
     while (recent.size > RECENT_CLOSED) recent.delete(recent.keys().next().value as string)
     registry.disposeScope(callScope(callRef))
+    detailsInFlight.delete(callRef)
     for (const key of [...timers.keys()]) if (key.startsWith(`${callRef}|`)) timers.delete(key)
     tokens.callEnded()
     if (!hasLiveCall()) {
@@ -543,6 +583,7 @@ export function createEngineCore(deps: EngineDeps): Engine {
       if (before === 'starting' && !audio.playable()) emitDialer({ name: 'warning', warning: 'audio_blocked' })
       for (const w of readyWaiters.splice(0)) w.resolve()
       refreshLiveCalls()
+      startLivePoll()
     }
     if (dialer.status === 'stopped') {
       tokens.pause()
@@ -592,18 +633,23 @@ export function createEngineCore(deps: EngineDeps): Engine {
   }
 
   function refreshLiveCalls() {
-    if (!tokens.credential()) return
+    if (!tokens.credential() || engineDestroyed || dialer.status === 'stopped') return
     void callsApi.live().then((rows) => {
-      const next: LiveCall[] = rows.map((c) => ({ id: c.id, direction: c.direction, lineNumber: c.lineNumber, ownedHere: c.ownedHere }))
-      const same = next.length === liveCalls.length && next.every((c, i) => {
-        const p = liveCalls[i]
-        return !!p && p.id === c.id && p.ownedHere === c.ownedHere && p.lineNumber === c.lineNumber && p.direction === c.direction
-      })
-      if (same) return
-      liveCalls = next
-      emitDialer({ name: 'liveCalls', calls: next })
+      serverLive = rows.map((c) => ({ id: c.id, direction: c.direction, lineNumber: c.lineNumber, ownedHere: c.ownedHere }))
       publishOutsideDrain()
     }, (err: unknown) => log.debug('backend.failure', { call: 'live', error: err }))
+  }
+
+  /** Other tabs' calls only reach this tab through the server: poll every LIVE_CALLS_POLL_MS while running. */
+  function startLivePoll() {
+    if (livePollStarted || engineDestroyed) return
+    livePollStarted = true
+    const tick = () => {
+      if (engineDestroyed) return
+      if (dialer.status === 'ready' || dialer.status === 'refreshing' || dialer.status === 'degraded') refreshLiveCalls()
+      registeredTimer(registry, (f, t) => scheduler.setTimeout(f, t), DIALER_SCOPE, tick, LIVE_CALLS_POLL_MS)
+    }
+    registeredTimer(registry, (f, t) => scheduler.setTimeout(f, t), DIALER_SCOPE, tick, LIVE_CALLS_POLL_MS)
   }
 
   // ---- page close: synchronous, in order -------------------------------------------------
@@ -683,7 +729,11 @@ export function createEngineCore(deps: EngineDeps): Engine {
     },
     'backend.callDetails': (e) => {
       const target = 'callId' in e.target ? { callId: e.target.callId } : { attemptId: e.target.attemptId }
+      // One lookup per call at a time (ringing and open may both ask for an outbound call's id).
+      if (detailsInFlight.has(e.callRef)) return
+      detailsInFlight.add(e.callRef)
       void callsApi.callDetails(target, callScope(e.callRef)).then((res) => {
+        detailsInFlight.delete(e.callRef)
         if (!res) return
         dispatchCall(e.callRef, {
           type: 'details', callRef: e.callRef, ...('callId' in target ? { callId: target.callId } : { attemptId: target.attemptId }),

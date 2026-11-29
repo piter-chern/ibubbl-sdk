@@ -25,7 +25,9 @@ export type MintTokenRequest = {
   session_id?: string
   /** Session lifetime, 300–86400 s (default 8 h). */
   ttl_seconds?: number
+  /** Play the ringtone for incoming calls (stored on the session). */
   play_incoming_ringtone?: boolean
+  /** Forward the voice engine's warn/error lines to the page (stored on the session). */
   debug_log?: boolean
 }
 
@@ -36,13 +38,17 @@ export type MintTokenResponse = {
   session_id: string
   /** When `token` expires (ISO 8601). */
   expires_at: string
-  /** When the session itself ends (ISO 8601). */
-  session_expires_at?: string
+  /** When the session itself ends (ISO 8601). After that, mint without `session_id`. */
+  session_expires_at: string
   lines: DialerLine[]
   default_line_id: string
   inbound: boolean
   /** Calls one token may place; the SDK fetches a new token before the next. */
   max_calls_per_token: number
+  /** The session's stored ringtone setting. */
+  play_incoming_ringtone: boolean
+  /** The session's stored debug-log setting. */
+  debug_log: boolean
   allowance: CallAllowance | null
 }
 

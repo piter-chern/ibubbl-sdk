@@ -31,10 +31,13 @@ describe('@ibubbl/dialer emitted types', () => {
   test('the exported names', () => {
     const names = [...dts.matchAll(/^export (?:type )?\{([^}]*)\}/gm)].flatMap((m) => (m[1] ?? '').split(',').map((s) => s.trim()).filter(Boolean)).sort()
     expect(names).toEqual([
-      'AudioBlockedError', 'AudioDevice', 'AudioDevices', 'Call', 'CallAllowance', 'CallClosedInfo', 'CallDirection', 'CallEvents',
-      'CallLimitReachedError', 'CallOptions', 'CallOwnedElsewhereError', 'CallSnapshot', 'CallState', 'CloseReason', 'ConversationLine',
-      'Dialer', 'DialerError', 'DialerErrorCode', 'DialerEvents', 'DialerLine', 'DialerLogEntry', 'DialerLogLevel', 'DialerLogger',
-      'DialerOptions', 'DialerSnapshot', 'DialerStatus', 'LinePreview', 'LiveCall', 'PreviewLine', 'RateLimitedError', 'TokenRequest', 'TokenResponse',
+      'AudioBlockedError', 'AudioDevice', 'AudioDevices', 'AudioInfo', 'CALL_WARNINGS', 'Call', 'CallAllowance',
+      'CallClosedInfo', 'CallDirection', 'CallEvents', 'CallLimitReachedError', 'CallOptions', 'CallOwnedElsewhereError',
+      'CallSnapshot', 'CallState', 'CallWarningName', 'CloseReason', 'ConversationLine', 'DIALER_WARNINGS', 'Dialer',
+      'DialerError', 'DialerErrorCode', 'DialerEvents', 'DialerLine', 'DialerLogEntry', 'DialerLogLevel', 'DialerLogger',
+      'DialerOptions', 'DialerSnapshot', 'DialerStatus', 'DialerWarningName', 'LimitReachedInfo', 'LineCandidate',
+      'LinePreview', 'LiveCall', 'PreviewLine', 'RateLimitedError', 'TokenRefreshFailedInfo', 'TokenRequest', 'TokenResponse',
+      'WarningInfo',
     ])
   })
 
