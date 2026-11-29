@@ -1,0 +1,370 @@
+{
+  "_source": "Shapes read from imessage-platform-backend bfa8fea (read only): app/routers/v1_dialer_tokens.py (POST /v1/dialer/tokens, 201), app/routers/v1_event_feed.py + app/services/event_feed.py (GET /v1/event-feed, cursor = base64url '1:<xid>:<seq>:<t>'), app/v1_lists.py _refuse (429 + Retry-After), app/middleware/auth.py (401 unauthorized), app/main.py (/v1 validation 422 envelope), app/services/call_public.py (an event's data = the public Call). Every id, number and token here is synthetic.",
+  "mint_request": {
+    "line_ids": [
+      "1b7a3f50-1111-4c2e-9d3a-6f0e8b2c1a01",
+      "1b7a3f50-2222-4c2e-9d3a-6f0e8b2c1a02"
+    ],
+    "default_line_id": "1b7a3f50-1111-4c2e-9d3a-6f0e8b2c1a01",
+    "external_user_id": "user_42",
+    "allowed_origins": [
+      "https://app.example.com"
+    ],
+    "inbound": true
+  },
+  "mint_response": {
+    "token": "t_7f3c2a91d4e8.aZ9xQ2mN7pL4kR8sT1vW3yB6cD0eF5gH",
+    "session_id": "4f1d2c3b-5a6e-4d7f-8a9b-0c1d2e3f4a5b",
+    "expires_at": "2026-11-28T21:15:00Z",
+    "session_expires_at": "2026-11-29T05:00:00Z",
+    "lines": [
+      {
+        "id": "1b7a3f50-1111-4c2e-9d3a-6f0e8b2c1a01",
+        "number": "+19175550111"
+      },
+      {
+        "id": "1b7a3f50-2222-4c2e-9d3a-6f0e8b2c1a02",
+        "number": "+19175550122"
+      }
+    ],
+    "default_line_id": "1b7a3f50-1111-4c2e-9d3a-6f0e8b2c1a01",
+    "inbound": true,
+    "max_calls_per_token": 10,
+    "play_incoming_ringtone": true,
+    "debug_log": false,
+    "allowance": {
+      "mode": "enforce",
+      "resets_at": "2026-11-29T05:00:00Z",
+      "session": {
+        "calls_last_10_min": {
+          "used": 0,
+          "limit": 10
+        },
+        "at_once": {
+          "used": 0,
+          "limit": 1
+        }
+      },
+      "customer": {
+        "calls_today": {
+          "used": 3,
+          "limit": 100
+        },
+        "numbers_today": {
+          "used": 2,
+          "limit": 50
+        },
+        "at_once": {
+          "used": 0,
+          "limit": 1
+        },
+        "minutes_today": {
+          "used": 7,
+          "limit": null
+        }
+      },
+      "lines": [
+        {
+          "line_number": "+19175550111",
+          "state": "ok",
+          "calls_last_minute": {
+            "used": 0,
+            "limit": 5
+          },
+          "calls_last_hour": {
+            "used": 1,
+            "limit": 60
+          },
+          "calls_today": {
+            "used": 3,
+            "limit": 100
+          },
+          "numbers_today": {
+            "used": 2,
+            "limit": 50
+          },
+          "at_once": {
+            "used": 0,
+            "limit": 1
+          }
+        }
+      ]
+    }
+  },
+  "mint_errors": {
+    "unauthorized": {
+      "status": 401,
+      "body": {
+        "detail": {
+          "error": "unauthorized",
+          "message": "Invalid or revoked API key"
+        }
+      }
+    },
+    "dialer_not_enabled": {
+      "status": 403,
+      "body": {
+        "detail": {
+          "error": "dialer_not_enabled",
+          "message": "The calling SDK is not enabled for this account."
+        }
+      }
+    },
+    "session_mismatch": {
+      "status": 409,
+      "body": {
+        "detail": {
+          "error": "session_mismatch",
+          "message": "That session belongs to another user, key, line set or origin list."
+        }
+      },
+      "_note": "status and code from dialer_session_service (SESSION_MISMATCH); the message text is illustrative"
+    },
+    "validation_error": {
+      "status": 422,
+      "body": {
+        "detail": {
+          "error": "validation_error",
+          "message": "line_ids: Field required"
+        }
+      }
+    },
+    "rate_limited": {
+      "status": 429,
+      "headers": {
+        "Retry-After": "12",
+        "X-Request-Id": "req_synthetic_1"
+      },
+      "body": {
+        "detail": {
+          "error": "rate_limited",
+          "message": "Too many dialer tokens; wait 12s (limit 30 a minute per account)."
+        }
+      }
+    },
+    "call_limits_unavailable": {
+      "status": 503,
+      "body": {
+        "detail": {
+          "error": "call_limits_unavailable",
+          "message": "Call limits couldn't be checked; try again."
+        }
+      }
+    }
+  },
+  "feed_first_page": {
+    "_note": "sequence is NOT the order: the event with sequence 2 committed in an earlier transaction and comes first (test_first_page_shape_and_xid_order)",
+    "data": [
+      {
+        "id": "evt_00000000-0000-4000-8000-000000000002",
+        "sequence": 2,
+        "type": "call.missed",
+        "created_at": "2031-03-01T11:59:30.000000Z",
+        "data": {
+          "id": "c0ffee00-0000-4000-8000-000000000002",
+          "direction": "inbound",
+          "status": "no_answer",
+          "line_id": "1b7a3f50-1111-4c2e-9d3a-6f0e8b2c1a01",
+          "line_number": "+19175550111",
+          "contact_id": "5e1ec7ed-0000-4000-8000-000000000002",
+          "conversation_id": "c0a1e5ce-0000-4000-8000-000000000002",
+          "contact_number": "+13475550100",
+          "started_at": "2031-03-01T11:58:00.000000Z",
+          "answered_at": null,
+          "ended_at": "2031-03-01T11:59:30.000000Z",
+          "duration_seconds": null,
+          "missed_reason": "no_answer",
+          "voicemail": null,
+          "dialer_session_id": "4f1d2c3b-5a6e-4d7f-8a9b-0c1d2e3f4a5b",
+          "external_user_id": "user_42",
+          "created_at": "2031-03-01T11:58:00.000000Z"
+        }
+      },
+      {
+        "id": "evt_00000000-0000-4000-8000-000000000001",
+        "sequence": 1,
+        "type": "call.completed",
+        "created_at": "2031-03-01T11:59:30.000000Z",
+        "data": {
+          "id": "c0ffee00-0000-4000-8000-000000000001",
+          "direction": "inbound",
+          "status": "completed",
+          "line_id": "1b7a3f50-1111-4c2e-9d3a-6f0e8b2c1a01",
+          "line_number": "+19175550111",
+          "contact_id": "5e1ec7ed-0000-4000-8000-000000000001",
+          "conversation_id": "c0a1e5ce-0000-4000-8000-000000000001",
+          "contact_number": "+13475550100",
+          "started_at": "2031-03-01T11:58:00.000000Z",
+          "answered_at": "2031-03-01T11:58:10.000000Z",
+          "ended_at": "2031-03-01T11:59:30.000000Z",
+          "duration_seconds": 80,
+          "missed_reason": null,
+          "voicemail": null,
+          "dialer_session_id": "4f1d2c3b-5a6e-4d7f-8a9b-0c1d2e3f4a5b",
+          "external_user_id": "user_42",
+          "created_at": "2031-03-01T11:58:00.000000Z"
+        }
+      },
+      {
+        "id": "evt_00000000-0000-4000-8000-000000000003",
+        "sequence": 3,
+        "type": "call.completed",
+        "created_at": "2031-03-01T11:59:30.000000Z",
+        "data": {
+          "id": "c0ffee00-0000-4000-8000-000000000003",
+          "direction": "outbound",
+          "status": "completed",
+          "line_id": "1b7a3f50-1111-4c2e-9d3a-6f0e8b2c1a01",
+          "line_number": "+19175550111",
+          "contact_id": "5e1ec7ed-0000-4000-8000-000000000003",
+          "conversation_id": "c0a1e5ce-0000-4000-8000-000000000003",
+          "contact_number": "+13475550100",
+          "started_at": "2031-03-01T11:58:00.000000Z",
+          "answered_at": "2031-03-01T11:58:10.000000Z",
+          "ended_at": "2031-03-01T11:59:30.000000Z",
+          "duration_seconds": 80,
+          "missed_reason": null,
+          "voicemail": null,
+          "dialer_session_id": "4f1d2c3b-5a6e-4d7f-8a9b-0c1d2e3f4a5b",
+          "external_user_id": "user_42",
+          "created_at": "2031-03-01T11:58:00.000000Z"
+        }
+      }
+    ],
+    "next_cursor": "MTo3MDA6MzoyMDMxLTAzLTAxVDEyOjAwOjAwKzAwOjAw",
+    "has_more": true
+  },
+  "feed_late_page": {
+    "_note": "a late-committing event arrives after the previous page with a SMALLER sequence (P3-2), and the first page's last event again (a re-delivery to drop by id)",
+    "data": [
+      {
+        "id": "evt_00000000-0000-4000-8000-000000000003",
+        "sequence": 3,
+        "type": "call.completed",
+        "created_at": "2031-03-01T11:59:30.000000Z",
+        "data": {
+          "id": "c0ffee00-0000-4000-8000-000000000003",
+          "direction": "outbound",
+          "status": "completed",
+          "line_id": "1b7a3f50-1111-4c2e-9d3a-6f0e8b2c1a01",
+          "line_number": "+19175550111",
+          "contact_id": "5e1ec7ed-0000-4000-8000-000000000003",
+          "conversation_id": "c0a1e5ce-0000-4000-8000-000000000003",
+          "contact_number": "+13475550100",
+          "started_at": "2031-03-01T11:58:00.000000Z",
+          "answered_at": "2031-03-01T11:58:10.000000Z",
+          "ended_at": "2031-03-01T11:59:30.000000Z",
+          "duration_seconds": 80,
+          "missed_reason": null,
+          "voicemail": null,
+          "dialer_session_id": "4f1d2c3b-5a6e-4d7f-8a9b-0c1d2e3f4a5b",
+          "external_user_id": "user_42",
+          "created_at": "2031-03-01T11:58:00.000000Z"
+        }
+      },
+      {
+        "id": "evt_00000000-0000-4000-8000-000000000004",
+        "sequence": 1,
+        "type": "call.voicemail",
+        "created_at": "2031-03-01T11:59:30.000000Z",
+        "data": {
+          "id": "c0ffee00-0000-4000-8000-000000000004",
+          "direction": "inbound",
+          "status": "no_answer",
+          "line_id": "1b7a3f50-1111-4c2e-9d3a-6f0e8b2c1a01",
+          "line_number": "+19175550111",
+          "contact_id": "5e1ec7ed-0000-4000-8000-000000000004",
+          "conversation_id": "c0a1e5ce-0000-4000-8000-000000000004",
+          "contact_number": "+13475550100",
+          "started_at": "2031-03-01T11:58:00.000000Z",
+          "answered_at": null,
+          "ended_at": "2031-03-01T11:59:30.000000Z",
+          "duration_seconds": null,
+          "missed_reason": "no_answer",
+          "voicemail": null,
+          "dialer_session_id": "4f1d2c3b-5a6e-4d7f-8a9b-0c1d2e3f4a5b",
+          "external_user_id": "user_42",
+          "created_at": "2031-03-01T11:58:00.000000Z"
+        }
+      }
+    ],
+    "next_cursor": "MTo3MDE6MToyMDMxLTAzLTAxVDEyOjAwOjAxKzAwOjAw",
+    "has_more": false
+  },
+  "feed_empty_page": {
+    "data": [],
+    "next_cursor": "MTo3MDE6MToyMDMxLTAzLTAxVDEyOjAwOjI2KzAwOjAw",
+    "has_more": false
+  },
+  "feed_errors": {
+    "cursor_expired": {
+      "status": 410,
+      "body": {
+        "detail": {
+          "error": "cursor_expired",
+          "message": "This cursor is older than 7 days, and events after it may have been deleted. Start again without after."
+        }
+      }
+    },
+    "invalid_cursor": {
+      "status": 422,
+      "body": {
+        "detail": {
+          "error": "invalid_cursor",
+          "message": "after is not a next_cursor this API returned"
+        }
+      }
+    },
+    "event_feed_not_enabled": {
+      "status": 403,
+      "body": {
+        "detail": {
+          "error": "event_feed_not_enabled",
+          "message": "The event feed is not turned on for this account. Ask support."
+        }
+      }
+    },
+    "unauthorized": {
+      "status": 401,
+      "body": {
+        "detail": {
+          "error": "unauthorized",
+          "message": "Invalid or revoked API key"
+        }
+      }
+    },
+    "long_poll_cap": {
+      "status": 429,
+      "headers": {
+        "Retry-After": "1"
+      },
+      "body": {
+        "detail": {
+          "error": "rate_limited",
+          "message": "Too many long polls at once; at most 2 requests with wait > 0 per account. Wait for one to answer."
+        }
+      }
+    },
+    "rate_limited": {
+      "status": 429,
+      "headers": {
+        "Retry-After": "7"
+      },
+      "body": {
+        "detail": {
+          "error": "rate_limited",
+          "message": "Too many event feed requests; wait 7s (limit 60 a minute per API key)."
+        }
+      }
+    },
+    "unavailable": {
+      "_note": "a 503 from the edge proxy during a redeploy: not JSON",
+      "status": 503,
+      "headers": {
+        "Retry-After": "3",
+        "Content-Type": "text/plain"
+      },
+      "text": "Service Unavailable"
+    }
+  }
+}

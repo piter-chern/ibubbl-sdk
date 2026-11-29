@@ -1,0 +1,184 @@
+import { MintTokenRequest, MintTokenResponse } from '@ibubbl/dialer-protocol';
+export { MintTokenRequest, MintTokenResponse } from '@ibubbl/dialer-protocol';
+
+/** The default iBubbl API. */
+declare const DEFAULT_API_BASE_URL = "https://api.ibubbl.com";
+/** A `fetch` (Node's global one by default). */
+type FetchFunction = (input: string, init: {
+    method: string;
+    headers: Record<string, string>;
+    body?: string;
+    signal: AbortSignal;
+}) => Promise<Response>;
+/** What every server helper needs. */
+type ServerOptions = {
+    /** Your iBubbl API key (`ib_pk_…`). Server only: it must never reach a browser. */
+    readonly apiKey: string;
+    /** The iBubbl API (default https://api.ibubbl.com). */
+    readonly apiBaseUrl?: string;
+    /** A fetch implementation (default: Node's global `fetch`). */
+    readonly fetch?: FetchFunction;
+};
+/**
+ * An error from the iBubbl API, or from reaching it.
+ *
+ * `code` is the backend's stable snake_case code (`unauthorized`,
+ * `rate_limited`, `cursor_expired`, `session_mismatch`, …). Without one:
+ * `connection_failed` (status 0: network error or timeout) or
+ * `unknown_error` (an answer that isn't the iBubbl envelope).
+ */
+declare class IbubblApiError extends Error {
+    /** The HTTP status; 0 when no answer arrived (network error, timeout). */
+    readonly status: number;
+    /** The stable snake_case error code. */
+    readonly code: string;
+    /** True when the same request may succeed later (network, timeout, 408, 429, 5xx). */
+    readonly retryable: boolean;
+    /** Seconds the API asked to wait (the Retry-After header), or null. */
+    readonly retryAfterSeconds: number | null;
+    /** The API's request id (X-Request-Id), for support; null when there is none. */
+    readonly requestId: string | null;
+    /** An API error; the helpers create these, apps only read them. */
+    constructor(status: number, code: string, message: string, extra?: {
+        retryAfterSeconds?: number | null;
+        requestId?: string | null;
+    });
+}
+
+/** Options for `mintToken()`. */
+type MintTokenOptions = ServerOptions & {
+    /** Give up after this long (default 10 s). */
+    readonly timeoutMs?: number;
+    /** Cancels the request. */
+    readonly signal?: AbortSignal;
+};
+
+/**
+ * Mints a dialer token for one of your users (POST /v1/dialer/tokens, 30 a
+ * minute per account). Call it from your server, inside the endpoint your
+ * page's `tokenProvider` calls, and return the result to the page as is.
+ * Pass the page's `sessionId` back as `session_id` so the session (and its
+ * call limits) is reused.
+ *
+ * It never retries by itself (each call mints a new token; the browser SDK
+ * already retries its tokenProvider with backoff). It rejects with an
+ * IbubblApiError: `unauthorized` (401), `dialer_not_enabled` (403),
+ * `session_mismatch` (409: mint without `session_id`), `validation_error`
+ * (422), `rate_limited` (429, `retryAfterSeconds`), `call_limits_unavailable`
+ * (503, retryable), `connection_failed` (status 0).
+ *
+ * @example
+ * // POST /my-server/ibubbl-token (your own auth decides who the user is)
+ * app.post('/my-server/ibubbl-token', async (req, res) => {
+ *   const token = await mintToken({
+ *     line_ids: [process.env.IBUBBL_LINE_ID],
+ *     external_user_id: req.user.id,
+ *     allowed_origins: ['https://app.example.com'],
+ *     ...(req.body.sessionId ? { session_id: req.body.sessionId } : {}),
+ *   }, { apiKey: process.env.IBUBBL_API_KEY })
+ *   res.json(token)
+ * })
+ */
+declare function mintToken(request: MintTokenRequest, options: MintTokenOptions): Promise<MintTokenResponse>;
+
+/** The event types the feed carries. */
+type FeedEventType = 'call.completed' | 'call.missed' | 'call.voicemail' | 'call.voicemail_transcribed';
+/** Every feed event type. */
+declare const FEED_EVENT_TYPES: readonly FeedEventType[];
+/** One event: the same id and payload as the matching webhook. */
+type FeedEvent = {
+    /** The webhook's `evt_…` id. De-duplicate by this (also across webhooks and the feed). */
+    readonly id: string;
+    /** Insert order. NOT the feed's order: never compare it or de-duplicate by it. */
+    readonly sequence: number;
+    /** The event type. */
+    readonly type: FeedEventType;
+    /** When the event was created (ISO 8601). */
+    readonly created_at: string;
+    /** The public Call (as GET /v1/calls/{id} returns it) when the event fired. */
+    readonly data: Readonly<Record<string, unknown>>;
+};
+/** One page of new events. */
+type FeedPage = {
+    /** Events not delivered before by this client, in the feed's order. */
+    readonly events: readonly FeedEvent[];
+    /** Where the next page starts; save it once you have handled `events`. */
+    readonly cursor: string;
+    /** More events are waiting: ask again at once. */
+    readonly hasMore: boolean;
+};
+/** Options for `new EventFeedClient()`. */
+type EventFeedOptions = ServerOptions & {
+    /** Only these types (default: all). With a filter the cursor still moves past the others. */
+    readonly types?: readonly FeedEventType[];
+    /** Events per page, 1–100 (default 100). */
+    readonly limit?: number;
+    /** Long-poll seconds, 0–25 (default 25): with nothing new, the API holds the request this long. */
+    readonly wait?: number;
+    /** Start from this cursor. When left out, `loadCursor()` is asked; with neither, the oldest event kept (7 days). */
+    readonly cursor?: string | null;
+    /** Reads the cursor you saved (once, before the first request). */
+    readonly loadCursor?: () => string | null | undefined | Promise<string | null | undefined>;
+    /** Saves the cursor; `run()` calls it after your handler finished each page. */
+    readonly saveCursor?: (cursor: string) => void | Promise<void>;
+    /** The cursor expired (unused 7 days, 410 cursor_expired): the client restarts from the oldest event kept. */
+    readonly onCursorExpired?: () => void;
+    /** `run()` hit a retryable error and tries again in `retryInMs` (Retry-After honoured). */
+    readonly onRetry?: (error: IbubblApiError, retryInMs: number) => void;
+    /** How many event ids are remembered for de-duplication (default 10 000). */
+    readonly rememberIds?: number;
+};
+/**
+ * Reads your account's call events from the ordered event feed
+ * (GET /v1/event-feed) with a long poll. **Server only**: it uses your API
+ * key.
+ *
+ * `run(handler)` loops until `stop()`: it hands each new event to your
+ * handler (one at a time, in order), saves the cursor after each page,
+ * retries network errors, 429 and 5xx with jittered backoff (honouring
+ * Retry-After), and restarts from the oldest kept event when the cursor
+ * expired. Events are de-duplicated by `id`; delivery is still at least once
+ * across restarts, so handle each id idempotently.
+ *
+ * @example
+ * const feed = new EventFeedClient({
+ *   apiKey: process.env.IBUBBL_API_KEY,
+ *   loadCursor: () => db.get('ibubbl_feed_cursor'),
+ *   saveCursor: (cursor) => db.set('ibubbl_feed_cursor', cursor),
+ * })
+ * process.on('SIGTERM', () => feed.stop())
+ * await feed.run(async (event) => {
+ *   if (event.type === 'call.completed') await recordCall(event.id, event.data)
+ * })
+ */
+declare class EventFeedClient {
+    #private;
+    /** A feed client; nothing is requested until `run()` or `nextPage()`. */
+    constructor(options: EventFeedOptions);
+    /** The cursor the next request starts from (null: the oldest event kept). */
+    get cursor(): string | null;
+    /** True while `run()` is looping. */
+    get running(): boolean;
+    /**
+     * One request (a long poll of `wait` seconds when nothing is new): the new
+     * events and the next cursor. It moves this client's cursor and remembers
+     * the ids, but saves nothing: persist `page.cursor` yourself after handling
+     * the events. No retries: a failure rejects with an IbubblApiError (an
+     * expired cursor restarts from the oldest event kept, as in `run()`).
+     */
+    nextPage(signal?: AbortSignal): Promise<FeedPage>;
+    /**
+     * Hands every new event to `handler`, in order, until `stop()`. Resolves
+     * after `stop()`; rejects on an error retrying can't fix (401
+     * `unauthorized`, 403 `event_feed_not_enabled`, 422 `invalid_cursor`, …),
+     * or with what your handler or `saveCursor` threw. A page's cursor is saved
+     * only after the handler finished all its events, so a failed handler
+     * means that page comes again on the next `run()`.
+     */
+    run(handler: (event: FeedEvent) => void | Promise<void>): Promise<void>;
+    /** Stops `run()`: an open long poll or backoff is cancelled, a running handler finishes first. */
+    stop(): void;
+}
+
+export { DEFAULT_API_BASE_URL, EventFeedClient, FEED_EVENT_TYPES, IbubblApiError, mintToken };
+export type { EventFeedOptions, FeedEvent, FeedEventType, FeedPage, FetchFunction, MintTokenOptions, ServerOptions };

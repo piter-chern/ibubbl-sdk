@@ -1,6 +1,73 @@
 # @ibubbl/dialer-server
 
-**Server only.** Token minting and the ordered event feed for the iBubbl dialer.
-It uses your iBubbl API key, so it must never run in a browser: a browser
-bundle that picks it up gets a stub that throws.
-Not built yet (plan phase P3b).
+**Server only.** Token minting and the ordered call event feed for the iBubbl dialer.
+Both use your iBubbl API key, so this package must never run in a browser: a browser
+bundle that picks it up gets a stub that throws
+`@ibubbl/dialer-server is server-only: it uses your API key`. Node ≥ 22.14.
+
+## `mintToken()`: the endpoint behind your page's `tokenProvider`
+
+```ts
+import express from 'express'
+import { IbubblApiError, mintToken } from '@ibubbl/dialer-server'
+
+const app = express()
+app.use(express.json())
+
+// Your own auth decides who the user is; the API key stays on the server.
+app.post('/my-server/ibubbl-token', async (req, res) => {
+  try {
+    const token = await mintToken({
+      line_ids: [process.env.IBUBBL_LINE_ID!],
+      external_user_id: req.user.id, // an opaque id, never an email
+      allowed_origins: ['https://app.example.com'],
+      // The page passes its sessionId back on every refresh: the session is reused.
+      ...(req.body.sessionId ? { session_id: req.body.sessionId } : {}),
+    }, { apiKey: process.env.IBUBBL_API_KEY! })
+    res.json(token) // hand it to the page's tokenProvider unchanged
+  } catch (err) {
+    const status = err instanceof IbubblApiError && err.status ? err.status : 502
+    res.status(status).json({ error: err instanceof IbubblApiError ? err.code : 'unknown_error' })
+  }
+})
+```
+
+`mintToken()` never retries by itself (the browser SDK retries its `tokenProvider` with
+backoff). It rejects with an `IbubblApiError` carrying the backend's code: `unauthorized`,
+`dialer_not_enabled`, `session_mismatch` (mint again without `session_id`),
+`validation_error`, `rate_limited` (30 a minute per account; `retryAfterSeconds`),
+`call_limits_unavailable`, or `connection_failed` (status 0).
+
+## `EventFeedClient`: call events without webhooks
+
+```ts
+import { EventFeedClient } from '@ibubbl/dialer-server'
+
+const feed = new EventFeedClient({
+  apiKey: process.env.IBUBBL_API_KEY!,
+  loadCursor: () => db.get('ibubbl_feed_cursor'),
+  saveCursor: (cursor) => db.set('ibubbl_feed_cursor', cursor),
+})
+process.on('SIGTERM', () => feed.stop())
+
+await feed.run(async (event) => {
+  // call.completed | call.missed | call.voicemail | call.voicemail_transcribed
+  await upsertCall(event.id, event.type, event.data) // idempotent by event.id
+})
+```
+
+- **Long poll:** each request waits up to `wait` seconds (default 25) for something new.
+- **Cursor:** saved after your handler finished each page, so a crash re-delivers that page,
+  never skips it. A cursor unused for 7 days expires (410 `cursor_expired`): the client
+  restarts from the oldest event kept and calls `onCursorExpired`.
+- **De-duplication is by `id`** (the same `evt_…` id as the webhook). `sequence` is not the
+  delivery order: never compare it. Delivery is at least once across restarts, so make
+  your handler idempotent by `event.id`.
+- **Backoff:** network errors, 429 (60 requests a minute per key; 2 long polls at once per
+  account) and 5xx are retried with jittered backoff, never sooner than `Retry-After`
+  (`onRetry` tells you). `unauthorized`, `event_feed_not_enabled` and `invalid_cursor`
+  stop `run()` with that error, as does an error your handler throws.
+- `nextPage()` makes one request and returns `{ events, cursor, hasMore }` without saving
+  anything, for a cron job or your own loop.
+
+Status: pre-release (0.x). Not published yet. The guide lives at docs.ibubbl.com.
