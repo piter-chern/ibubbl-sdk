@@ -1,0 +1,100 @@
+import { ReactNode } from 'react';
+import { DialerOptions, Dialer, DialerSnapshot, Call, CallSnapshot } from '@ibubbl/dialer';
+
+/** Props of `<DialerProvider>`. */
+type DialerProviderProps = {
+    /**
+     * Options for the Dialer the provider creates. They are read once, when the
+     * provider mounts; changing them later does not create a new Dialer. The one
+     * exception is `tokenProvider`: the Dialer always calls the latest one you
+     * passed, so an inline function is fine.
+     */
+    readonly options: DialerOptions;
+    /** Your app. */
+    readonly children?: ReactNode;
+};
+/**
+ * Creates one Dialer for your app, shares it with `useDialer()` and
+ * `useCall()`, and destroys it when the provider unmounts.
+ *
+ * Mount it **once, at your app's root, above the router**. Unmounting it
+ * destroys the Dialer, and destroying a Dialer while a call rings ends that
+ * ring for every rep and the dashboard: the caller goes to voicemail (the
+ * Dialer warns `destroy_while_ringing`). A route change never fires the
+ * browser's "leave page?" prompt, so only mounting at the root prevents this.
+ *
+ * The Dialer is created after the first render (in an effect), so
+ * `useDialer().dialer` is null on that render and on the server.
+ *
+ * @example
+ * // main.tsx — the provider wraps the router, not a page.
+ * createRoot(document.getElementById('root')!).render(
+ *   <DialerProvider options={{ tokenProvider: (req) => fetchDialerToken(req) }}>
+ *     <RouterProvider router={router} />
+ *   </DialerProvider>,
+ * )
+ */
+declare function DialerProvider({ options, children }: DialerProviderProps): ReactNode;
+
+/** What `useDialer()` returns: the same object until the Dialer's snapshot changes. */
+type DialerState = {
+    /**
+     * The Dialer: call `start()`, `call()`, `enableAudio()` on it. Null on the
+     * first render and on the server (the provider creates it in an effect).
+     */
+    readonly dialer: Dialer | null;
+    /** Its snapshot (status, isReady, lines, allowance, audioPlayable, warnings…); null while `dialer` is null. */
+    readonly snapshot: DialerSnapshot | null;
+    /** The active call (placed, or answered here), to hang up or mute; pass it to `useCall()`. */
+    readonly activeCall: Call | null;
+    /** The inbound calls ringing here, to accept or ignore. */
+    readonly incomingCalls: readonly Call[];
+};
+/**
+ * The provider's Dialer and its current snapshot. The component re-renders
+ * when the snapshot changes, and only then. Use it inside `<DialerProvider>`.
+ *
+ * @example
+ * function DialerBar() {
+ *   const { dialer, snapshot, activeCall, incomingCalls } = useDialer()
+ *   if (!dialer || !snapshot) return null
+ *   if (!snapshot.isReady) return <button onClick={() => dialer.start()}>Go online</button>
+ *   return (
+ *     <>
+ *       {incomingCalls.map((c, i) => <button key={i} onClick={() => c.accept()}>Answer {c.remoteNumber}</button>)}
+ *       {activeCall && <button onClick={() => activeCall.hangup()}>Hang up</button>}
+ *     </>
+ *   )
+ * }
+ */
+declare function useDialer(): DialerState;
+
+/**
+ * One call's current snapshot (state, muted, contactName, closeReason,
+ * warnings…), or null for no call. The component re-renders when that call
+ * changes, and only then. Pass a call from this provider's Dialer
+ * (`useDialer().activeCall`, `incomingCalls`, the `incoming` event or
+ * `dialer.call()`); use the Call itself for commands (`accept()`, `hangup()`,
+ * `mute()`).
+ *
+ * Passing another call switches at once: the very render that receives the
+ * new call shows its snapshot, and the old call's later changes no longer
+ * reach this component. A closed call keeps its last snapshot.
+ *
+ * @example
+ * function CallPanel({ call }: { call: Call | null }) {
+ *   const snap = useCall(call)
+ *   if (!call || !snap) return null
+ *   return (
+ *     <div>
+ *       {snap.contactName ?? snap.remoteNumber}: {snap.state}
+ *       <button onClick={() => call.mute(!snap.muted)}>{snap.muted ? 'Unmute' : 'Mute'}</button>
+ *       <button onClick={() => call.hangup()}>Hang up</button>
+ *     </div>
+ *   )
+ * }
+ */
+declare function useCall(call: Call | null | undefined): CallSnapshot | null;
+
+export { DialerProvider, useCall, useDialer };
+export type { DialerProviderProps, DialerState };

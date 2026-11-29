@@ -90,7 +90,7 @@ export default tseslint.config(
   },
   // Tests: a little looser.
   {
-    files: ['**/*.test.ts', '**/test/**/*.ts'],
+    files: ['**/*.test.ts', '**/*.test.tsx', '**/test/**/*.ts', '**/test/**/*.tsx'],
     rules: {
       '@typescript-eslint/no-non-null-assertion': 'off',
       '@typescript-eslint/no-unsafe-assignment': 'off',
@@ -108,7 +108,7 @@ export default tseslint.config(
   // TSDoc on every exported symbol of the public surface.
   {
     files: PUBLIC_SURFACE,
-    ignores: ['**/*.test.ts'],
+    ignores: ['**/*.test.ts', '**/*.test.tsx'],
     plugins: { jsdoc },
     rules: {
       'jsdoc/require-jsdoc': ['error', {

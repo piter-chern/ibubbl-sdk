@@ -40,6 +40,9 @@ returns an `ignored` marker, and the engine writes the `debugLog` entry and
 bumps the `ignoredEvents` counter on its behalf. `src/index.ts` re-exports
 `src/api` only. The `Dialer` constructor calls `createEngine(options)` from
 `create.ts`; `create.ts` never imports `api/`, so the graph stays acyclic.
+One test-only edge: `@ibubbl/dialer-react`'s tests may also import
+`packages/dialer/test/fakes/**`, so they drive a real `Dialer` on the same
+fakes as the dialer's own tests (its source still imports only the entry).
 
 **Run `npm run lint:deps` before every commit.** Adding a layer or an edge
 needs `.dependency-cruiser.cjs` and this table changed in the same commit.

@@ -2,8 +2,11 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "rootDir": "../..",
-    "types": [],
-    "jsx": "react-jsx"
+    "types": [
+      "node"
+    ],
+    "jsx": "react-jsx",
+    "resolveJsonModule": true
   },
   "include": [
     "src",
