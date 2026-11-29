@@ -1,5 +1,7 @@
 // npm run check:pack — for every workspace package: publint, attw on the
-// packed tarball, and npm pack --dry-run. Runs after `npm run build`.
+// packed tarball, npm pack --dry-run, and that the package can be published
+// at all (not private, and named in the publish workflow). Runs after
+// `npm run build`.
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -22,6 +24,25 @@ function checkPeers(name, packed) {
   }
 }
 
+// `npm publish` refuses a private package (EPRIVATE), but `npm publish
+// --dry-run` and `npm pack` both accept one and print success, so nothing
+// else in CI notices until the real publish (first-integrator review F1).
+// Check the PACKED package.json, which is what npm publish reads.
+function checkPublishable(name, packed) {
+  if (packed.private) {
+    throw new Error(`${name}: the packed package.json has "private": ${JSON.stringify(packed.private)}, so npm publish would refuse it (EPRIVATE)`)
+  }
+}
+
+// The publish workflow names its packages one by one; a package missing there
+// passes every check here and is still never released.
+const publishYml = readFileSync(join(root, '.github', 'workflows', 'publish.yml'), 'utf8')
+const published = new Set(
+  publishYml.split('\n')
+    .filter((line) => /^\s*-?\s*run:\s*npm publish\b/.test(line))
+    .flatMap((line) => [...line.matchAll(/--workspace[= ](\S+)/g)].map((m) => m[1])),
+)
+
 let failed = false
 // examples/* are workspaces too (so they build against these packages), but never published.
 for (const ws of workspaces.filter((w) => w.startsWith('packages/'))) {
@@ -36,7 +57,12 @@ for (const ws of workspaces.filter((w) => w.startsWith('packages/'))) {
     // A Node-only package has no browser build to check; attw's profile says so.
     const profile = name === '@ibubbl/dialer-server' ? ['--profile', 'node16'] : []
     run(bin('attw'), [join(out, file), '--format', 'table-flipped', ...profile], dir)
-    checkPeers(name, JSON.parse(execFileSync('tar', ['-xOzf', join(out, file), 'package/package.json'], { encoding: 'utf8' })))
+    const packed = JSON.parse(execFileSync('tar', ['-xOzf', join(out, file), 'package/package.json'], { encoding: 'utf8' }))
+    checkPublishable(name, packed)
+    checkPeers(name, packed)
+    if (!published.has(ws)) {
+      throw new Error(`${name}: .github/workflows/publish.yml never publishes ${ws} (no --workspace ${ws} on its npm publish line)`)
+    }
   } catch (err) {
     failed = true
     console.error(`check:pack FAILED for ${name}: ${err instanceof Error ? err.message : String(err)}`)

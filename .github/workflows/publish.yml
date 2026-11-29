@@ -41,5 +41,6 @@ jobs:
       - run: npm run build
       - run: npm run check:pack
       - run: npm run test:dts
-      # Only the packages that are built so far; private ones are never sent.
-      - run: npm publish --provenance --access public --workspace packages/protocol --workspace packages/dialer
+      # Every package under packages/ (check:pack fails if one is missing here or
+      # private). Never --workspaces: the examples are workspaces too.
+      - run: npm publish --provenance --access public --workspace packages/protocol --workspace packages/dialer --workspace packages/dialer-react --workspace packages/dialer-server
