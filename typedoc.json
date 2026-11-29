@@ -1,0 +1,41 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "name": "iBubbl calling SDK",
+  "entryPointStrategy": "packages",
+  "entryPoints": [
+    "packages/dialer",
+    "packages/dialer-react",
+    "packages/dialer-server",
+    "packages/protocol"
+  ],
+  "packageOptions": {
+    "entryPoints": [
+      "src/index.ts"
+    ],
+    "tsconfig": "tsconfig.json",
+    "readme": "none",
+    "excludeInternal": true,
+    "excludePrivate": true,
+    "excludeExternals": true,
+    "disableSources": true,
+    "sort": [
+      "source-order"
+    ]
+  },
+  "plugin": [
+    "typedoc-plugin-markdown"
+  ],
+  "out": "docs/api",
+  "readme": "none",
+  "hideGenerator": true,
+  "treatWarningsAsErrors": true,
+  "treatValidationWarningsAsErrors": true,
+  "validation": {
+    "notExported": true,
+    "invalidLink": true,
+    "notDocumented": true
+  },
+  "hidePageHeader": true,
+  "hideBreadcrumbs": true,
+  "sanitizeComments": true
+}

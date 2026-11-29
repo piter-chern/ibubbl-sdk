@@ -8,20 +8,25 @@
     "packages/protocol",
     "packages/dialer",
     "packages/dialer-react",
-    "packages/dialer-server"
+    "packages/dialer-server",
+    "examples/node-token-server",
+    "examples/plain-js",
+    "examples/react"
   ],
   "engines": {
     "node": ">=22.14"
   },
   "scripts": {
-    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p tsconfig.json --noEmit",
+    "typecheck": "npm run typecheck --workspace packages && tsc -p tsconfig.json --noEmit",
     "lint": "eslint --max-warnings 0 .",
     "lint:deps": "depcruise packages --config .dependency-cruiser.cjs",
     "test": "vitest run --coverage",
     "test:watch": "vitest",
-    "build": "npm run build --workspaces --if-present",
+    "build": "npm run build --workspace packages",
     "check:pack": "node scripts/check-pack.mjs",
     "test:dts": "vitest run --config vitest.dts.config.ts",
+    "examples": "npm run typecheck --workspace examples && npm run build --workspace examples && node scripts/check-examples.mjs",
+    "docs": "typedoc && node scripts/mintlify-reference.mjs",
     "changeset": "changeset"
   },
   "devDependencies": {
@@ -43,6 +48,8 @@
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "tsup": "9.0.0",
+    "typedoc": "0.28.20",
+    "typedoc-plugin-markdown": "4.14.1",
     "typescript": "5.9.3",
     "typescript-eslint": "8.74.0",
     "vitest": "5.1.2"

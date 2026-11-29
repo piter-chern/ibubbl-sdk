@@ -1,8 +1,10 @@
 // The Dialer's options and their validation.
 
 import type { MintTokenResponse, TokenRequestReason } from '@ibubbl/dialer-protocol'
-import type { LogEntry, LogLevelName, SdkLogger } from '../log/logger.js'
+import type { DialerLogger, DialerLogLevel } from '../log/logger.js'
 import { DialerError } from './errors.js'
+
+export type { DialerLogEntry, DialerLogger, DialerLogLevel } from '../log/logger.js'
 
 /** What your tokenProvider is called with. */
 export type TokenRequest = {
@@ -14,15 +16,6 @@ export type TokenRequest = {
 
 /** Your server's answer: what POST /v1/dialer/tokens returned, unchanged. */
 export type TokenResponse = MintTokenResponse
-
-/** A logger for the SDK's structured, redacted entries. */
-export type DialerLogger = SdkLogger
-
-/** One log entry: a fixed event name and redacted fields. */
-export type DialerLogEntry = LogEntry
-
-/** A log level. */
-export type DialerLogLevel = LogLevelName
 
 /** Options for `new Dialer()`. */
 export type DialerOptions = {

@@ -18,6 +18,11 @@ export default defineConfig({
       { resolve: { alias }, test: { name: 'dialer', root: src('./packages/dialer'), include: ['src/**/*.test.ts', 'test/**/*.test.ts'], exclude: ['test/dts/**'], environment: 'node' } },
       { resolve: { alias }, test: { name: 'dialer-react', root: src('./packages/dialer-react'), include: ['src/**/*.test.{ts,tsx}', 'test/**/*.test.{ts,tsx}'], exclude: ['test/dts/**'], environment: 'happy-dom' } },
       { resolve: { alias }, test: { name: 'dialer-server', root: src('./packages/dialer-server'), include: ['src/**/*.test.ts', 'test/**/*.test.ts'], exclude: ['test/dts/**'], environment: 'node' } },
+      // The token server example: the API key never reaches a response, session_id passes through.
+      {
+        resolve: { alias: { ...alias, '@ibubbl/dialer-server': src('./packages/dialer-server/src/index.ts') } },
+        test: { name: 'example-token-server', root: src('./examples/node-token-server'), include: ['src/**/*.test.ts'], environment: 'node' },
+      },
     ],
     passWithNoTests: true,
     coverage: {

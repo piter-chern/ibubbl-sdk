@@ -1,0 +1,12 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.4; }
+body { margin: 0; padding: 16px; }
+main { max-width: 40rem; margin: 0 auto; }
+h1 small { font-weight: normal; opacity: 0.6; }
+section { margin: 1.25rem 0; }
+label { display: block; margin: 0.5rem 0; }
+input, select, button { font: inherit; padding: 0.3rem 0.6rem; }
+button { margin-right: 0.5rem; cursor: pointer; }
+.hint { opacity: 0.75; margin: 0.25rem 0; }
+.error { color: #c0392b; }
+.warnings li { color: #b9770e; }
+.log { font-family: ui-monospace, monospace; font-size: 0.85rem; max-height: 14rem; overflow: auto; }

@@ -26,6 +26,18 @@ The API key never leaves your server. The browser only ever holds a dialer
 token that lasts 15 minutes and is bound to your page's origins and the lines
 you allowed.
 
+## Examples
+
+| Example | What it shows |
+|---|---|
+| [`examples/node-token-server`](examples/node-token-server) | The server behind your page's `tokenProvider` (Express + `@ibubbl/dialer-server`), plus an event-feed reader. |
+| [`examples/plain-js`](examples/plain-js) | A whole dialer page in plain JavaScript (Vite). |
+| [`examples/react`](examples/react) | The same in React, with `<DialerProvider>` at the app root (Vite). |
+
+Both front-ends cover start and sound from a click, outbound with a "Calling from"
+picker, inbound, mute, microphone/speaker switching and hang-up. CI builds and
+type-checks all three against the packages in this repo.
+
 ## Developing
 
 Node ≥ 22.14 and npm ≥ 11.5.1.
@@ -39,6 +51,8 @@ npm test
 npm run build
 npm run check:pack
 npm run test:dts
+npm run examples   # type-check + build the examples (after build)
+npm run docs       # the API reference (TypeDoc → docs/api); fails on any warning
 ```
 
 See [CLAUDE.md](CLAUDE.md) for the architecture, the import rules and the

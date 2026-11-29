@@ -23,7 +23,8 @@ function checkPeers(name, packed) {
 }
 
 let failed = false
-for (const ws of workspaces) {
+// examples/* are workspaces too (so they build against these packages), but never published.
+for (const ws of workspaces.filter((w) => w.startsWith('packages/'))) {
   const dir = join(root, ws)
   const { name } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
   console.log(`\n=== ${name} (${ws})`)

@@ -34,6 +34,11 @@ jobs:
       - run: npm run build
       - run: npm run check:pack
       - run: npm run test:dts
+      # examples/*: typecheck + build against the packages just built, then prove
+      # the browser bundles carry no server-only code or API key.
+      - run: npm run examples
+      # The API reference (TypeDoc → markdown → Mintlify pages): any TypeDoc warning fails the job.
+      - run: npm run docs
 
   # @ibubbl/dialer-react declares react ^18 || ^19; the workspace tests on 19.
   # This job runs the same React tests on 18.3 (installed over 19, not saved).

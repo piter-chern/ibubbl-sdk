@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>iBubbl dialer: plain JS example</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main>
+      <h1>iBubbl dialer <small>plain JS</small></h1>
+
+      <section>
+        <p>Status: <strong id="status">idle</strong></p>
+        <button id="start" type="button">Go online</button>
+        <button id="enable-audio" type="button" hidden>Enable sound</button>
+        <ul id="warnings" class="warnings"></ul>
+        <p id="error" class="error" role="alert" hidden></p>
+      </section>
+
+      <section id="outbound" hidden>
+        <h2>Call</h2>
+        <form id="call-form">
+          <label>Number <input id="number" type="tel" autocomplete="off" placeholder="+1 347 555 0100" required /></label>
+          <label>Calling from <select id="line"></select></label>
+          <p id="line-hint" class="hint"></p>
+          <button id="call" type="submit">Call</button>
+        </form>
+      </section>
+
+      <section id="incoming" hidden>
+        <h2>Ringing</h2>
+        <ul id="incoming-list"></ul>
+      </section>
+
+      <section id="active" hidden>
+        <h2>On a call</h2>
+        <p><span id="active-who"></span> · <span id="active-state"></span></p>
+        <button id="mute" type="button">Mute</button>
+        <button id="hangup" type="button">Hang up</button>
+      </section>
+
+      <section id="elsewhere" hidden>
+        <h2>Your calls elsewhere</h2>
+        <ul id="elsewhere-list"></ul>
+      </section>
+
+      <section id="devices" hidden>
+        <h2>Audio devices</h2>
+        <label>Microphone <select id="input"></select></label>
+        <label>Speaker <select id="output"></select></label>
+      </section>
+
+      <section>
+        <h2>Log</h2>
+        <ol id="log" class="log"></ol>
+      </section>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

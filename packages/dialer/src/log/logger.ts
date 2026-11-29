@@ -4,13 +4,30 @@
 
 import { redactFields } from './redact.js'
 
-/** Log levels, most severe first. */
+/**
+ * Log levels, most severe first.
+ *
+ * @inline
+ */
 export type LogLevelName = 'error' | 'warn' | 'info' | 'debug'
+
+/** A logger for the SDK's structured, redacted entries. */
+export type DialerLogger = SdkLogger
+
+/** One log entry: a fixed event name and redacted fields. */
+export type DialerLogEntry = LogEntry
+
+/** A log level. */
+export type DialerLogLevel = LogLevelName
 
 const RANK: Record<LogLevelName, number> = { error: 0, warn: 1, info: 2, debug: 3 }
 
-/** Every event name the SDK logs. A new log path adds its name here and a
- *  case in the redaction test. */
+/**
+ * Every event name the SDK logs. A new log path adds its name here and a
+ * case in the redaction test.
+ *
+ * @inline
+ */
 export type LogEventName =
   | 'dialer.state'
   | 'dialer.ignored_event'
@@ -29,10 +46,18 @@ export type LogEventName =
   | 'effect.failed'
   | 'listener.threw'
 
-/** One structured log entry. */
+/**
+ * One structured log entry.
+ *
+ * @inline
+ */
 export type LogEntry = { readonly event: LogEventName; readonly fields: Readonly<Record<string, unknown>> }
 
-/** The app's logger: one method per level, each taking a redacted entry. */
+/**
+ * The app's logger: one method per level, each taking a redacted entry.
+ *
+ * @inline
+ */
 export type SdkLogger = {
   error(entry: LogEntry): void
   warn(entry: LogEntry): void

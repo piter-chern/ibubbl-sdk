@@ -1,17 +1,39 @@
 import { CallDirection, CallState, CloseReason, DialerErrorInfo, DialerLine, CallAllowance, DialerErrorCode, TokenRequestReason, MintTokenResponse } from '@ibubbl/dialer-protocol';
 export { CallAllowance, CallDirection, CallState, CloseReason, DialerErrorCode, DialerLine } from '@ibubbl/dialer-protocol';
 
-/** Log levels, most severe first. */
+/**
+ * Log levels, most severe first.
+ *
+ * @inline
+ */
 type LogLevelName = 'error' | 'warn' | 'info' | 'debug';
-/** Every event name the SDK logs. A new log path adds its name here and a
- *  case in the redaction test. */
+/** A logger for the SDK's structured, redacted entries. */
+type DialerLogger = SdkLogger;
+/** One log entry: a fixed event name and redacted fields. */
+type DialerLogEntry = LogEntry;
+/** A log level. */
+type DialerLogLevel = LogLevelName;
+/**
+ * Every event name the SDK logs. A new log path adds its name here and a
+ * case in the redaction test.
+ *
+ * @inline
+ */
 type LogEventName = 'dialer.state' | 'dialer.ignored_event' | 'dialer.warning' | 'dialer.error' | 'call.state' | 'call.ignored_event' | 'call.error' | 'backend.failure' | 'token.refresh' | 'token.session_mismatch' | 'transport.log' | 'transport.event' | 'media.device' | 'beacon.sent' | 'effect.failed' | 'listener.threw';
-/** One structured log entry. */
+/**
+ * One structured log entry.
+ *
+ * @inline
+ */
 type LogEntry = {
     readonly event: LogEventName;
     readonly fields: Readonly<Record<string, unknown>>;
 };
-/** The app's logger: one method per level, each taking a redacted entry. */
+/**
+ * The app's logger: one method per level, each taking a redacted entry.
+ *
+ * @inline
+ */
 type SdkLogger = {
     error(entry: LogEntry): void;
     warn(entry: LogEntry): void;
@@ -285,12 +307,6 @@ type TokenRequest = {
 };
 /** Your server's answer: what POST /v1/dialer/tokens returned, unchanged. */
 type TokenResponse = MintTokenResponse;
-/** A logger for the SDK's structured, redacted entries. */
-type DialerLogger = SdkLogger;
-/** One log entry: a fixed event name and redacted fields. */
-type DialerLogEntry = LogEntry;
-/** A log level. */
-type DialerLogLevel = LogLevelName;
 /** Options for `new Dialer()`. */
 type DialerOptions = {
     /** Gets a dialer token from your server (which mints it with your API key). Required. */
