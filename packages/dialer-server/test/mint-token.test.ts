@@ -4,7 +4,7 @@
 import { isMintTokenResponse } from '@ibubbl/dialer-protocol'
 import type { MintTokenRequest } from '@ibubbl/dialer-protocol'
 import { describe, expect, test } from 'vitest'
-import { DEFAULT_API_BASE_URL, IbubblApiError, mintToken } from '../src/index.js'
+import { DEFAULT_API_BASE_URL, EventFeedClient, IbubblApiError, mintToken } from '../src/index.js'
 import { API_KEY, errorReply, FakeApi, fixture } from './fake-api.js'
 
 const request = fixture.mint_request as MintTokenRequest
@@ -111,12 +111,27 @@ describe('mintToken()', () => {
     await expect(mintToken(request, { ...opts, apiKey: '' })).rejects.toThrow(/API key/)
     await expect(mintToken(request, { ...opts, apiKey: `Bearer ${API_KEY}` })).rejects.toThrow(/without "Bearer "/)
     await expect(mintToken(request, { ...opts, apiBaseUrl: 'not a url' })).rejects.toThrow(/apiBaseUrl/)
-    await expect(mintToken(request, { ...opts, apiBaseUrl: 'ftp://x' })).rejects.toThrow(/http/)
+    await expect(mintToken(request, { ...opts, apiBaseUrl: 'ftp://x' })).rejects.toThrow(/https/)
     await expect(mintToken(null as unknown as MintTokenRequest, opts)).rejects.toThrow(/first argument/)
     await expect(mintToken({ ...request, line_ids: [] }, opts)).rejects.toThrow(/line_ids/)
     await expect(mintToken({ ...request, external_user_id: '' }, opts)).rejects.toThrow(/external_user_id/)
     await expect(mintToken({ ...request, allowed_origins: [] }, opts)).rejects.toThrow(/allowed_origins/)
     expect(api.requests).toHaveLength(0)
+  })
+
+  test('apiBaseUrl: https anywhere; plain http only to localhost, 127.0.0.1 or [::1] (the key never goes out in cleartext)', async () => {
+    for (const base of ['http://localhost:8000', 'http://127.0.0.1:8000/', 'http://[::1]:8000', 'http://LOCALHOST', 'https://api.ibubbl.com', 'https://staging.example.com:8443']) {
+      const api = new FakeApi().reply({ status: 201, body: fixture.mint_response })
+      await mintToken(request, { apiKey: API_KEY, apiBaseUrl: base, fetch: api.fetch })
+      expect(api.requests, base).toHaveLength(1)
+    }
+    for (const base of ['http://api.ibubbl.com', 'http://192.168.1.10:8000', 'http://10.0.0.1', 'http://localhost.example.com', 'http://127.0.0.1.nip.io', 'http://[::2]', 'ws://localhost']) {
+      const api = new FakeApi()
+      await expect(mintToken(request, { apiKey: API_KEY, apiBaseUrl: base, fetch: api.fetch }), base).rejects.toThrow(/https:\/\/.*cleartext/)
+      expect(() => new EventFeedClient({ apiKey: API_KEY, apiBaseUrl: base, fetch: api.fetch }), base).toThrow(/cleartext/)
+      expect(api.requests).toHaveLength(0)
+    }
+    await expect(mintToken(request, { apiKey: API_KEY, apiBaseUrl: 'https://user:pw@api.ibubbl.com', fetch: new FakeApi().fetch })).rejects.toThrow(/credentials/)
   })
 
   test('uses the global fetch by default', async () => {

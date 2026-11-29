@@ -18,7 +18,7 @@ export type FetchFunction = (input: string, init: {
 export type ServerOptions = {
   /** Your iBubbl API key (`ib_pk_…`). Server only: it must never reach a browser. */
   readonly apiKey: string
-  /** The iBubbl API (default https://api.ibubbl.com). */
+  /** The iBubbl API (default https://api.ibubbl.com). https only; http:// just for localhost / 127.0.0.1 / [::1]. */
   readonly apiBaseUrl?: string
   /** A fetch implementation (default: Node's global `fetch`). */
   readonly fetch?: FetchFunction
@@ -56,6 +56,9 @@ export class IbubblApiError extends Error {
   }
 }
 
+/** The hosts `apiBaseUrl` may reach over plain http (URL.hostname spelling). */
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
+
 /** Validated options with defaults. */
 export type ResolvedServerOptions = {
   readonly apiKey: string
@@ -75,7 +78,11 @@ export function resolveServerOptions(options: ServerOptions | undefined, who: st
   } catch {
     throw new TypeError(`${who}: apiBaseUrl is not a URL.`)
   }
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new TypeError(`${who}: apiBaseUrl must be http(s).`)
+  // The API key travels in a header: plain http only to this machine (a local backend), never over a network.
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname))) {
+    throw new TypeError(`${who}: apiBaseUrl must be https:// (http:// only for localhost, 127.0.0.1 or [::1]), so the API key is never sent in cleartext.`)
+  }
+  if (url.username || url.password) throw new TypeError(`${who}: apiBaseUrl must not contain credentials.`)
   const fetchImpl: unknown = o.fetch ?? globalThis.fetch
   if (typeof fetchImpl !== 'function') throw new TypeError(`${who}: no fetch available; pass options.fetch.`)
   return { apiKey: o.apiKey, baseUrl: base.replace(/\/+$/, ''), fetch: fetchImpl as FetchFunction }

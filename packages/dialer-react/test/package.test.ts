@@ -1,8 +1,8 @@
 // The React bindings must share the app's one copy of @ibubbl/dialer: a
 // second copy (an exact `dependencies` pin that differs from the app's)
 // would break `instanceof CallLimitReachedError` and friends. So
-// @ibubbl/dialer is a peer ('^0.x' in the repo; `changeset version` turns it
-// into '^<version>', and the linked changeset keeps the versions in step) and a devDependency for the workspace.
+// @ibubbl/dialer is a peer (^0.1.0, the first release; `changeset version`
+// keeps it at ^<dialer version>, and linked versions release both together) and a devDependency for the workspace.
 // check:pack asserts the same on the packed tarball.
 
 import { readFileSync } from 'node:fs'
@@ -19,8 +19,16 @@ describe('@ibubbl/dialer-react package.json', () => {
   test('@ibubbl/dialer is a peer, never a regular dependency', () => {
     expect(pkg.dependencies?.['@ibubbl/dialer']).toBeUndefined()
     expect(Object.keys(pkg.dependencies ?? {})).toEqual([])
-    // '^0.x' in the repo; `changeset version` rewrites it to '^<new version>' in step with the dialer.
-    expect(['^0.x', `^${dialer.version}`]).toContain(pkg.peerDependencies?.['@ibubbl/dialer'])
+    const peer = pkg.peerDependencies?.['@ibubbl/dialer'] ?? ''
+    // Before the first release the dialer is 0.0.0 and the peer names that release, ^0.1.0.
+    // `changeset version` then rewrites the peer to ^<new dialer version> on every dialer bump
+    // (updateInternalDependencies: patch), and a dialer minor (outside ^0.N) releases this package
+    // too (linked versions): one 0.x minor of the dialer at a time.
+    if (dialer.version === '0.0.0') {
+      expect(peer).toBe('^0.1.0')
+    } else {
+      expect(peer).toBe(`^${dialer.version}`)
+    }
     expect(dialer.version.startsWith('0.')).toBe(true) // revisit the range at 1.0
   })
 

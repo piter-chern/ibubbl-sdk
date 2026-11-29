@@ -60,9 +60,8 @@ await feed.run(async (event) => {
 - **Cursor:** saved after your handler finished each page, so a crash re-delivers that page,
   never skips it. A cursor unused for 7 days expires (410 `cursor_expired`): the client
   restarts from the oldest event kept and calls `onCursorExpired`.
-- **De-duplication is by `id`** (the same `evt_…` id as the webhook). `sequence` is not the
-  delivery order: never compare it. Delivery is at least once across restarts, so make
-  your handler idempotent by `event.id`.
+- **De-duplication is by `id`** (the same `evt_…` id as the webhook). Delivery is at least
+  once across restarts, so make your handler idempotent by `event.id`.
 - **Backoff:** network errors, 429 (60 requests a minute per key; 2 long polls at once per
   account) and 5xx are retried with jittered backoff, never sooner than `Retry-After`
   (`onRetry` tells you). `unauthorized`, `event_feed_not_enabled` and `invalid_cursor`

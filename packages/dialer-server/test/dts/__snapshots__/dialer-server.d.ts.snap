@@ -14,7 +14,7 @@ type FetchFunction = (input: string, init: {
 type ServerOptions = {
     /** Your iBubbl API key (`ib_pk_…`). Server only: it must never reach a browser. */
     readonly apiKey: string;
-    /** The iBubbl API (default https://api.ibubbl.com). */
+    /** The iBubbl API (default https://api.ibubbl.com). https only; http:// just for localhost / 127.0.0.1 / [::1]. */
     readonly apiBaseUrl?: string;
     /** A fetch implementation (default: Node's global `fetch`). */
     readonly fetch?: FetchFunction;
@@ -89,8 +89,6 @@ declare const FEED_EVENT_TYPES: readonly FeedEventType[];
 type FeedEvent = {
     /** The webhook's `evt_…` id. De-duplicate by this (also across webhooks and the feed). */
     readonly id: string;
-    /** Insert order. NOT the feed's order: never compare it or de-duplicate by it. */
-    readonly sequence: number;
     /** The event type. */
     readonly type: FeedEventType;
     /** When the event was created (ISO 8601). */

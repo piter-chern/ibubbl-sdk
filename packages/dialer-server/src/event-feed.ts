@@ -7,9 +7,9 @@
 //   empty page.
 // - 410 cursor_expired: the cursor went unused for 7 days and events after it
 //   may be gone: start again without `after` (the oldest event kept).
-// - `sequence` is NOT the delivery order (a late-committing event arrives
-//   after events with a larger sequence): de-duplicate by `id`, never by
-//   sequence.
+// - De-duplicate by `id`. The backend's `sequence` field is NOT the delivery
+//   order (a late-committing event arrives after events with a larger
+//   sequence) and is going away: it is neither required nor passed on.
 // - 60 requests a minute per key; at most 2 long polls at once per account
 //   (429 rate_limited, Retry-After).
 // Delivery is at least once: an event can come again after a restart or a
@@ -29,8 +29,6 @@ export const FEED_EVENT_TYPES: readonly FeedEventType[] = Object.freeze(['call.c
 export type FeedEvent = {
   /** The webhook's `evt_…` id. De-duplicate by this (also across webhooks and the feed). */
   readonly id: string
-  /** Insert order. NOT the feed's order: never compare it or de-duplicate by it. */
-  readonly sequence: number
   /** The event type. */
   readonly type: FeedEventType
   /** When the event was created (ISO 8601). */
@@ -81,22 +79,30 @@ export const FEED_IDLE_MIN_MS = 1_000
 export const FEED_SHORT_POLL_MS = 2_000
 
 type Page = { readonly data: readonly FeedEvent[]; readonly next_cursor: string; readonly has_more: boolean }
+type WireEvent = { id?: unknown; type?: unknown; created_at?: unknown; data?: unknown }
 
 const TYPES = new Set<string>(FEED_EVENT_TYPES)
 
 function readPage(body: unknown, requestId: string | null): Page {
-  const b = body as Partial<Page> | null
+  const b = body as { data?: unknown; next_cursor?: unknown; has_more?: unknown } | null
   const ok = !!b && typeof b === 'object'
     && Array.isArray(b.data)
     && typeof b.next_cursor === 'string' && b.next_cursor.length > 0
     && typeof b.has_more === 'boolean'
-    && b.data.every((e) => {
-      const x = e as Partial<FeedEvent> | null
-      return !!x && typeof x.id === 'string' && x.id.length > 0 && typeof x.sequence === 'number'
+    && (b.data as unknown[]).every((e) => {
+      const x = e as WireEvent | null
+      return !!x && typeof x.id === 'string' && x.id.length > 0
         && typeof x.type === 'string' && typeof x.created_at === 'string' && !!x.data && typeof x.data === 'object'
     })
   if (!ok) throw new IbubblApiError(200, 'unknown_error', 'GET /v1/event-feed answered with an unexpected body.', { requestId })
-  return b as Page
+  // Only the public fields: `sequence` (and anything new) is not passed on.
+  const data = (b.data as Required<WireEvent>[]).map((e): FeedEvent => Object.freeze({
+    id: e.id as string,
+    type: e.type as FeedEventType,
+    created_at: e.created_at as string,
+    data: e.data as Readonly<Record<string, unknown>>,
+  }))
+  return { data, next_cursor: b.next_cursor as string, has_more: b.has_more as boolean }
 }
 
 /** Remembers the last `max` ids. */

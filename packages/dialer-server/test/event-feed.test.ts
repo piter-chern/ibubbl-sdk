@@ -55,15 +55,41 @@ describe('EventFeedClient.nextPage()', () => {
     const feed = client(new FakeApi().reply(FIRST))
     const { events } = await feed.nextPage()
     expect(events.map((e) => short(e.id))).toEqual(['2', '1', '3'])
-    expect(events.map((e) => e.sequence)).toEqual([2, 1, 3])
+    // The backend's sequence for those three was 2, 1, 3: not the order, and not passed on.
+    expect(fixture.feed_first_page.data.map((e) => e.sequence)).toEqual([2, 1, 3])
+    expect(events.every((e) => !('sequence' in e))).toBe(true)
+    expect(Object.keys(events[0]!).sort()).toEqual(['created_at', 'data', 'id', 'type'])
+    expect(events[0]?.data).toEqual(fixture.feed_first_page.data[0]?.data)
+  })
+
+  test('a page without `sequence` (the backend is dropping it) is delivered, in nextPage() and run()', async () => {
+    const strip = (p: typeof fixture.feed_first_page) => page({ ...p, data: p.data.map(({ sequence: _s, ...rest }) => rest) })
+    const feed = client(new FakeApi().reply(strip(fixture.feed_first_page), strip(fixture.feed_late_page)))
+    expect((await feed.nextPage()).events.map((e) => short(e.id))).toEqual(['2', '1', '3'])
+    expect((await feed.nextPage()).events.map((e) => short(e.id))).toEqual(['4'])
+
+    vi.useFakeTimers()
+    try {
+      const api = new FakeApi().reply(strip(fixture.feed_first_page))
+      const looped = client(api)
+      const seen: string[] = []
+      const done = looped.run((e) => { seen.push(short(e.id)) })
+      await until(() => api.requests.length === 2)
+      expect(seen).toEqual(['2', '1', '3'])
+      looped.stop()
+      await done
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   test('de-duplicates by id, NEVER by sequence: a late event with a smaller sequence is delivered, a repeated id is not', async () => {
     const feed = client(new FakeApi().reply(FIRST, LATE))
     await feed.nextPage()
     const { events } = await feed.nextPage()
-    // evt 3 came again (dropped); evt 4 has sequence 1, below everything seen (delivered).
-    expect(events.map((e) => [short(e.id), e.sequence])).toEqual([['4', 1]])
+    // evt 3 came again (dropped); evt 4 had sequence 1, below everything seen (delivered).
+    expect(fixture.feed_late_page.data.map((e) => [short(e.id), e.sequence])).toEqual([['3', 3], ['4', 1]])
+    expect(events.map((e) => short(e.id))).toEqual(['4'])
   })
 
   test('remembers at most rememberIds ids (oldest forgotten first)', async () => {
