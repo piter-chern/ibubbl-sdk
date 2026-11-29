@@ -79,7 +79,8 @@ fakes in `test/fakes/`.
 `npm ci`; `npm run typecheck`; `npm run lint` (eslint) and `npm run lint:deps`
 (dependency-cruiser); `npm test` (vitest, all packages, with coverage);
 `npm run build` (tsup); `npm run check:pack` (publint + attw +
-`npm pack --dry-run`); `npm run test:dts` (emitted `.d.ts` + build-output
+`npm pack --dry-run`, and fails if a packed `package.json` is `private` or a
+package is missing from `publish.yml`'s `npm publish` line); `npm run test:dts` (emitted `.d.ts` + build-output
 tests, run after `build`). Node ≥ 22.14, npm ≥ 11.5.1.
 
 ## State-machine rules

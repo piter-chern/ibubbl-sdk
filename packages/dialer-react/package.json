@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "description": "React bindings for @ibubbl/dialer.",
   "license": "MIT",
-  "private": true,
+  "private": false,
   "type": "module",
   "repository": {
     "type": "git",
