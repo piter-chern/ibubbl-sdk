@@ -5,13 +5,17 @@
 //   401 token_expired                                  → token_expired (mint again)
 //   401 on session routes                              → session_ended
 //   429                                                → rate_limited | call_limit_reached | token_call_limit, with retry
-//   4xx with an iBubbl detail.error                    → that code (errorForApi)
+//   404 not_found on a route that names one call       → call_not_found (the session can't see that call;
+//     (subject 'call')                                   a bare 404 with no detail.error keeps the row below)
+//   4xx with an iBubbl detail.error                    → that code (errorForApi; 404 not_found = dialer_not_enabled)
 //   5xx with a stable iBubbl detail.error              → that code (e.g. 503 suppression_unavailable: the opt-out
 //                                                        check failed; retryable with the same idempotency key)
 //   other 5xx                                          → token_unavailable (token routes) / call_failed (call routes)
-// Every failure is logged as backend.failure at warn, except the one refusal
-// a request marks `notYet` (by-attempt's 404 not_found before the call is
-// recorded, review F9): that one goes to debug, without a mapped code.
+// Every failure is logged as backend.failure at warn, except a refusal the
+// request marks `routine` (its status and mapped code): that one is logged at
+// the level it names. E.g. by-attempt's call_not_found before the call is
+// recorded (review F9) at debug, /lines/for's invalid_number while a number is
+// half typed (F10) at debug, an end of a call that is already over at info.
 
 import { callLimitRetryMs, errorForApi, isDialerErrorCode } from '@ibubbl/dialer-protocol'
 import type { DialerErrorCode } from '@ibubbl/dialer-protocol'
@@ -24,6 +28,9 @@ import { BackendError } from './types.js'
 /** Which family a route belongs to (decides the 5xx code). */
 export type RouteKind = 'token' | 'call'
 
+/** A refusal that is a normal answer on this route: logged at `level` instead of warn. */
+export type RoutineRefusal = { readonly status: number; readonly code: DialerErrorCode; readonly level: 'debug' | 'info' }
+
 /** One request. */
 export type RequestInit = {
   method: 'GET' | 'POST'
@@ -31,10 +38,13 @@ export type RequestInit = {
   credential: string | null
   kind: RouteKind
   keepalive?: boolean
-  /** The one refusal that means "not there yet" here: its status and iBubbl's
-   *  own `detail.error`. It still rejects, but is logged at debug instead of
-   *  warn; the caller retries it and logs giving up itself. */
-  notYet?: { readonly status: number; readonly code: string }
+  /** 'call': the route names one call, so its 404 with iBubbl's `not_found`
+   *  means this session can't see that call (call_not_found), not that calling
+   *  is switched off. A bare 404 (no `detail.error`) still maps as before. */
+  subject?: 'call'
+  /** The refusal that is a normal answer here (status + mapped code). It still
+   *  rejects, but is logged at its level instead of warn. */
+  routine?: RoutineRefusal
 }
 
 /** The backend client's transport. */
@@ -68,6 +78,7 @@ export function mapHttpFailure(
   headers: { get(name: string): string | null } | null,
   kind: RouteKind,
   nowMs: number,
+  subject?: 'call',
 ): BackendError {
   const detail = errorDetail(body)
   const rawCode = typeof detail?.['error'] === 'string' ? detail['error'] : null
@@ -81,6 +92,7 @@ export function mapHttpFailure(
   else if (status === 401 && rawCode !== 'origin_not_allowed') code = 'session_ended'
   else if (status === 429) code = rawCode === 'call_limit_reached' || rawCode === 'token_call_limit' ? rawCode : 'rate_limited'
   else if (status >= 500) code = rawCode && isDialerErrorCode(rawCode) ? rawCode : kind === 'token' ? 'token_unavailable' : 'call_failed'
+  else if (status === 404 && rawCode === 'not_found' && subject === 'call') code = 'call_not_found'
   else code = errorForApi({ status, code: rawCode }, source)
 
   let retryAfterMs: number | null = null
@@ -149,12 +161,13 @@ export function createHttp({ baseUrl, fetch, scheduler, clock, log }: {
       cancelTimer()
     }
     if (!res.ok) {
-      const failure = mapHttpFailure(res.status, body, res.headers, init.kind, clock.now())
-      const notYet = init.notYet
-      if (notYet && res.status === notYet.status && errorDetail(body)?.['error'] === notYet.code) {
-        log.debug('backend.failure', { call, path, status: res.status, not_yet: true, request_id: failure.requestId })
+      const failure = mapHttpFailure(res.status, body, res.headers, init.kind, clock.now(), init.subject)
+      const routine = init.routine
+      const fields = { call, path, status: res.status, code: failure.code, request_id: failure.requestId }
+      if (routine && res.status === routine.status && failure.code === routine.code) {
+        log[routine.level]('backend.failure', { ...fields, routine: true })
       } else {
-        log.warn('backend.failure', { call, path, status: res.status, code: failure.code, request_id: failure.requestId })
+        log.warn('backend.failure', fields)
       }
       throw failure
     }

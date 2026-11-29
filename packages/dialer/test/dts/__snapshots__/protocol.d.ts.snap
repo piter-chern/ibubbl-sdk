@@ -296,6 +296,11 @@ declare const DIALER_ERRORS: {
     readonly line_not_found: {
         readonly retryable: false;
     };
+    /** This dialer session can't see that call: unknown, another session's, too old, or not
+     *  recorded yet. The SDK's answer to a 404 not_found on a route that names one call. */
+    readonly call_not_found: {
+        readonly retryable: false;
+    };
     /** Anything not mapped to a code above. */
     readonly unknown_error: {
         readonly retryable: false;

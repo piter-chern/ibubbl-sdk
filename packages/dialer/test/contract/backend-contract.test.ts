@@ -56,7 +56,9 @@ describe('backend PR-1 response shapes', () => {
       id: fixture.call_by_attempt.id, direction: 'outbound', lineId: fixture.call_by_attempt.line_id, lineNumber: '+19175550111', contactName: 'Dana Contact',
     })
     expect(Object.keys(fixture.call_by_attempt).sort()).toEqual(Object.keys(fixture.call_details).sort())
-    expect(mapHttpFailure(404, fixture.errors.by_attempt_not_found.body, null, 'call', NOW).code).toBe('dialer_not_enabled')
+    // A route that names one call: iBubbl's 404 not_found is call_not_found there, and dialer_not_enabled elsewhere.
+    expect(mapHttpFailure(404, fixture.errors.by_attempt_not_found.body, null, 'call', NOW, 'call').code).toBe('call_not_found')
+    expect(mapHttpFailure(404, fixture.errors.by_attempt_not_found.body, null, 'token', NOW).code).toBe('dialer_not_enabled')
   })
 
   test('POST /calls/end (#165): {call_id} for an inbound call, {attempt_id} for an outbound one; both 204', () => {

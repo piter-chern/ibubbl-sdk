@@ -140,6 +140,12 @@ describe('Dialer input validation and getters', () => {
     expect(g.dialer.liveCalls).toEqual([{ id: 'call_x', direction: 'inbound', lineNumber: '+1', ownedHere: false }])
     g.fetch.route('POST /calls/end', () => ({ status: 403, body: { detail: { error: 'call_owned_elsewhere', message: 'on a call elsewhere' } } }))
     await expect(g.dialer.endLiveCall('call_x')).rejects.toBeInstanceOf(CallOwnedElsewhereError)
+    // A call that is already over: call_not_found, not dialer_not_enabled.
+    g.fetch.route('POST /calls/end', () => ({ status: 404, body: { detail: { error: 'not_found', message: "No call of this dialer's to end with that id." } } }))
+    await expect(g.dialer.endLiveCall('call_x')).rejects.toMatchObject({ code: 'call_not_found', retryable: false, status: 404 })
+    // A half-typed number refused by iBubbl: conversationLineFor still rejects with invalid_number (F10).
+    g.fetch.route('POST /lines/for', () => ({ status: 422, body: { detail: { error: 'invalid_phone', message: 'Enter a valid phone number.' } } }))
+    await expect(g.dialer.conversationLineFor('+13475550')).rejects.toMatchObject({ code: 'invalid_number', status: 422 })
     await g.dialer.destroy()
   })
 

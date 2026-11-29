@@ -43,8 +43,12 @@ describe('createLog', () => {
     log.debug('call.state', { a: 1 })
     log.info('call.state', { contact_name: 'Dana' })
     log.warn('backend.failure')
+    log.info('backend.failure', { call: 'end', status: 404, code: 'call_not_found', routine: true, request_id: 'req_1', token: 'eyJhbGciOiJIUzI1NiJ9.e30.x' })
     log.error('dialer.error', { to: '+13475550100' })
-    expect(entries.map(([l]) => l)).toEqual(['info', 'warn', 'error'])
+    expect(entries.map(([l]) => l)).toEqual(['info', 'warn', 'info', 'error'])
+    // A routine (info/debug) backend.failure is redacted like any other entry.
+    expect(entries[2]?.[1].fields).toMatchObject({ call: 'end', status: 404, code: 'call_not_found', routine: true, request_id: 'req_1' })
+    expect(JSON.stringify(entries[2]?.[1].fields)).not.toContain('eyJ')
     expect(entries[0]?.[1].fields['contact_name']).toBe('[redacted]')
     expect(log.enabled('debug')).toBe(false)
     expect(log.enabled('warn')).toBe(true)
