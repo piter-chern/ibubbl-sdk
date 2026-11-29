@@ -34,3 +34,23 @@ jobs:
       - run: npm run build
       - run: npm run check:pack
       - run: npm run test:dts
+
+  # @ibubbl/dialer-react declares react ^18 || ^19; the workspace tests on 19.
+  # This job runs the same React tests on 18.3 (installed over 19, not saved).
+  react-18:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.x'
+          cache: npm
+      - run: npm install -g npm@11.21.3
+      - run: npm ci
+      - run: npm install --no-save react@18.3.1 react-dom@18.3.1
+      - run: npx vitest run --project dialer-react
+        env:
+          EXPECT_REACT_MAJOR: '18'
