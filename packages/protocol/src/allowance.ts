@@ -11,6 +11,10 @@ export type AllowanceLineState = 'ok' | 'soft' | 'hard'
 
 /** One line's limits. */
 export type AllowanceLine = {
+  /** The line's ID, the oldest of your lines with this number if several
+   *  share it. Match it to dialer.lines[].id. Null from a backend without it.
+   *  An older backend may leave it out altogether: treat absent as null. */
+  line_id: string | null
   line_number: string
   /** hard: the next call from this number would be refused; soft: one of its
    *  limits is 80% used or more. */

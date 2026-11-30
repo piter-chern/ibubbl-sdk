@@ -594,6 +594,18 @@ test('readAllowance takes the backend shape and refuses anything else', () => {
   }
 })
 
+test('readAllowance reads a line with line_id and one without it (older backend)', () => {
+  const withId = allowance({ lines: [line('ok', { line_id: 'line_1' })] })
+  assert.strictEqual(readAllowance(withId), withId)
+  assert.strictEqual(readAllowance(withId).lines[0].line_id, 'line_1')
+  const nullId = allowance({ lines: [line('ok', { line_id: null })] })
+  assert.strictEqual(readAllowance(nullId), nullId)
+  const noId = allowance({ lines: [line('soft')] })
+  assert.ok(!('line_id' in noId.lines[0]))
+  assert.strictEqual(readAllowance(noId), noId)
+  assert.strictEqual(readAllowance(noId).lines[0].line_id ?? null, null)
+})
+
 test('ibubbl:allowance carries the allowance as given', () => {
   const a = allowance()
   assert.deepStrictEqual(allowanceMessage(a, T0), { type: 'ibubbl:allowance', protocol: 2, allowance: a, at: AT })
