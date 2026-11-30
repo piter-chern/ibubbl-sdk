@@ -12,7 +12,7 @@ import type { CallWarningName } from './warnings.js'
 
 /** How a call ended. */
 export type CallClosedInfo = {
-  /** The one close reason. */
+  /** The one close reason. `busy`: the callee was busy, or the call was refused as busy before it rang (e.g. a concurrent-call cap); the SDK can't tell these apart, and iBubbl's call record may then say `failed`. */
   readonly reason: CloseReason
   /** For `failed`: why. */
   readonly error: DialerError | null
