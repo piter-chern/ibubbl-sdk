@@ -1,6 +1,6 @@
 {
   "name": "@ibubbl/dialer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Make and take calls on your iBubbl lines from your own UI.",
   "license": "MIT",
   "private": false,
@@ -45,7 +45,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@ibubbl/dialer-protocol": "0.1.0",
+    "@ibubbl/dialer-protocol": "0.2.0",
     "@twilio/voice-sdk": "2.18.3"
   }
 }
