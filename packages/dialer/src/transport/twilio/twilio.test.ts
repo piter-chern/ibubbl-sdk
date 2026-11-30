@@ -668,3 +668,70 @@ describe('the Twilio error table', () => {
     expect([...TOKEN_DEAD_CODES].sort()).toEqual([20101, 20104, 31201, 31204, 31205])
   })
 })
+
+describe('nothing from the voice SDK reaches a log or an error in its own words', () => {
+  const capture = () => {
+    const entries: LogEntry[] = []
+    const log = createLog({ level: 'debug', logger: { error: (e) => entries.push(e), warn: (e) => entries.push(e), info: (e) => entries.push(e), debug: (e) => entries.push(e) } })
+    return { log, entries }
+  }
+  const VENDOR = /twilio|31005|20101|31009/i
+
+  test('a forwarded debugLog line is in the dialer\'s words, still scrubbed', async () => {
+    const { sdk, events } = await transport(true)
+    sdk.Logger.warn?.('[TwilioVoice][WSTransport]', 'connect to wss://voice-js.roaming.twilio.com/signal failed', { code: 31009 })
+    const line = events.find((e) => e.type === 'log')
+    if (line?.type !== 'log') throw new Error('no log')
+    expect(line.line).not.toMatch(VENDOR)
+    expect(line.line.startsWith('[voice][WSTransport] ')).toBe(true)
+  })
+
+  test('register() rejects with the mapped code, not the SDK\'s error', async () => {
+    const sdk = fakeSdk()
+    const { log } = capture()
+    const t = await createTwilioVoiceTransport({ log, registry: new DisposalRegistry(), loadSdk: () => Promise.resolve(sdk), now: () => 0 })
+    const refusing = Object.assign(new Error('AccessTokenInvalid (20101): Invalid Access Token'), { name: 'TwilioError', code: 20101 })
+    const original = Object.getOwnPropertyDescriptor(FakeDevice.prototype, 'register')
+    if (!original) throw new Error('FakeDevice.register missing')
+    FakeDevice.prototype.register = function () { return Promise.reject(refusing) }
+    try {
+      const err = await t.register('jwt1', { closeProtection: false, debugLog: false }).then(() => null, (e: unknown) => e)
+      expect(err).toBeInstanceOf(Error)
+      expect(String(err)).not.toMatch(VENDOR)
+      expect((err as Error).message).toBe('voice registration failed: token_unavailable')
+    } finally {
+      Object.defineProperty(FakeDevice.prototype, 'register', original)
+    }
+  })
+
+  test('a Device that can\'t be created (no WebRTC) rejects without the SDK\'s text', async () => {
+    const sdk = fakeSdk()
+    const t = await createTwilioVoiceTransport({ log: silentLog, registry: new DisposalRegistry(), loadSdk: () => Promise.resolve({
+      ...sdk,
+      // Like 2.18.3's Device constructor without WebRTC (device.js: NotSupportedError, no code).
+      Device: function NoWebRtcDevice() { throw new Error('twilio.js wasn\'t able to find WebRTC browser support.') } as unknown as TwilioSdkLike['Device'],
+    }), now: () => 0 })
+    const err = await t.register('jwt1', { closeProtection: false, debugLog: false }).then(() => null, (e: unknown) => e)
+    expect(String(err)).not.toMatch(VENDOR)
+    expect((err as Error).message).toBe('voice registration failed: unknown_error')
+  })
+
+  test('unregister and updateToken failures log the mapped code, not the SDK\'s error', async () => {
+    const sdk = fakeSdk()
+    const { log, entries } = capture()
+    const t = await createTwilioVoiceTransport({ log, registry: new DisposalRegistry(), loadSdk: () => Promise.resolve(sdk), now: () => 0 })
+    await t.register('jwt1', { closeProtection: false, debugLog: false })
+    const device = FakeDevice.instances[0] as FakeDevice
+    device.unregister = () => Promise.reject(Object.assign(new Error('ConnectionError (31005): Error sent from gateway in HANGUP'), { code: 31005 }))
+    device.updateToken = () => { throw Object.assign(new Error('AccessTokenInvalid (20101): Invalid Access Token'), { code: 20101 }) }
+    t.unregister()
+    t.updateToken('jwt2')
+    await tick()
+    const warns = entries.filter((e) => e.event === 'transport.event')
+    expect(warns.map((e) => e.fields)).toEqual([
+      { event: 'update-token-failed', code: 'token_unavailable' },
+      { event: 'unregister-failed', code: 'connection_failed' },
+    ])
+    expect(JSON.stringify(entries)).not.toMatch(VENDOR)
+  })
+})

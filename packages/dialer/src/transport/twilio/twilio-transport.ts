@@ -12,10 +12,11 @@ import type { DisposalRegistry } from '../../platform/disposables.js'
 import type { TransportDeviceEvent, VoiceCallHandle, VoiceDeviceOptions, VoiceTransport } from '../voice-transport.js'
 import type { AudioRoutingPort } from '../audio-routing.js'
 import { createTwilioAudioRouting } from './twilio-audio-routing.js'
-import { TwilioCallHandle } from './twilio-call.js'
+import { codeOf, TwilioCallHandle } from './twilio-call.js'
 import type { TwilioCallLike, TwilioDeviceLike, TwilioSdkLike } from './twilio-call.js'
 import { mapTwilioError, TOKEN_DEAD_CODES } from './twilio-errors.js'
 import { resendPresence } from './twilio-internals.js'
+import { rewriteEngineLine } from './twilio-log.js'
 
 /**
  * #475: an answered call survives a signalling outage this long (the SDK caps it at 30 s).
@@ -97,7 +98,8 @@ export class TwilioVoiceTransport implements VoiceTransport {
       const forwarder = createLogForwarder({
         post: (m) => this.#emit({ type: 'log', level: m.level, line: m.message }),
         now: this.#now,
-        scrub: scrubText,
+        // The SDK's own words out first (prefix, hosts, error numbers), then the secrets.
+        scrub: (text) => scrubText(rewriteEngineLine(text)),
       })
       this.#forwarding = installLoglevelForwarding(this.#sdk.Logger, forwarder.forward)
     }
@@ -133,7 +135,21 @@ export class TwilioVoiceTransport implements VoiceTransport {
     return device
   }
 
+  /** Rejects with the dialer's own wording and code, never the SDK's error: the
+   *  engine logs what this throws (engine.ts 'transport.register'), and the SDK's
+   *  text names the provider and its error number (e.g. a Device that can't find
+   *  WebRTC, or a refused token). */
   async register(token: string, opts: VoiceDeviceOptions): Promise<void> {
+    try {
+      await this.#register(token, opts)
+    } catch (err) {
+      // No `cause` on purpose: it would carry the SDK's own error (provider name and number) past the adapter.
+      // eslint-disable-next-line preserve-caught-error
+      throw new Error(`voice registration failed: ${mapTwilioError(codeOf(err))}`)
+    }
+  }
+
+  async #register(token: string, opts: VoiceDeviceOptions): Promise<void> {
     if (!this.#device) {
       this.#device = this.#create(token, opts)
       this.#emit({ type: 'deviceCreated' })
@@ -160,14 +176,15 @@ export class TwilioVoiceTransport implements VoiceTransport {
     const device = this.#device
     // unregister() throws unless registered (device.js unregister); an active call is unaffected.
     if (!device || device.state !== 'registered') return
-    device.unregister().catch((err: unknown) => this.#log.warn('transport.event', { event: 'unregister-failed', error: err }))
+    // The mapped code, never the SDK's error (its text names the provider and its number).
+    device.unregister().catch((err: unknown) => this.#log.warn('transport.event', { event: 'unregister-failed', code: mapTwilioError(codeOf(err)) }))
   }
 
   updateToken(token: string): void {
     try {
       this.#device?.updateToken(token)
     } catch (err) {
-      this.#log.warn('transport.event', { event: 'update-token-failed', error: err })
+      this.#log.warn('transport.event', { event: 'update-token-failed', code: mapTwilioError(codeOf(err)) })
     }
   }
 
