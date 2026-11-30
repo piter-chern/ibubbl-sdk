@@ -3,7 +3,8 @@
 // server; POST /embed/dialer/token turns it into a voice token (≤ 10 min).
 // Both are refreshed at ~50% of their lifetime (jittered), at once on a
 // voice-service refusal, on `online` (cuts a retry wait short), on
-// visible/resume when the wall clock says one is due, and before the call
+// visible/resume when the wall clock says one is due (and at once, with a
+// fresh registration, when the voice token lapsed meanwhile), and before the call
 // that would exceed the credential's call budget. Failures retry on the
 // timeout table's schedule (5 / 15 / 45 s, then a minute, jittered,
 // Retry-After respected); a refusal whose code is not retryable stops
@@ -42,9 +43,11 @@ export type TokenEvent =
   | { readonly type: 'failed'; readonly error: BackendError; readonly fatal: boolean; readonly retryInMs: number | null }
   | { readonly type: 'sessionMismatch'; readonly sessionId: string }
   | { readonly type: 'allowance'; readonly allowance: CallAllowance }
+  /** A scheduled refresh ran after the voice token had already expired (the tab's timers were frozen). */
+  | { readonly type: 'lapsed' }
 
 /** Why a refresh is asked for. */
-export type RefreshReason = 'rejected' | 'expiring' | 'online' | 'wall_clock' | 'reconnect' | 'restart'
+export type RefreshReason = 'rejected' | 'expiring' | 'online' | 'wall_clock' | 'reconnect' | 'restart' | 'lapsed'
 
 /** The token manager. */
 export type TokenManager = {
@@ -56,6 +59,8 @@ export type TokenManager = {
   exhaustCallBudget(): void
   credential(): string | null
   voiceToken(): string | null
+  /** The voice token expired by the wall clock (a tab whose timers were frozen, live test F5). */
+  voiceLapsed(): boolean
   sessionId(): string | null
   /** A live call ended: adopt a session held back by a mismatch. */
   callEnded(): void
@@ -198,6 +203,8 @@ export function createTokenManager(deps: {
     return v.token
   }
 
+  const voiceLapsed = (): boolean => voice !== null && clock.now() >= voice.expiresAt
+
   const schedule = () => {
     cancelSchedule()
     const c = cred
@@ -211,6 +218,8 @@ export function createTokenManager(deps: {
     cancelSchedule = timer(() => {
       const late = clock.now() - expected
       log.info('token.refresh', { reason: 'scheduled', late_ms: late > LATE_TIMER_MS ? late : 0 })
+      // Frozen past the voice token's expiry: the registration lapsed with it (Safari background tabs, F5).
+      if (voiceLapsed()) emit({ type: 'lapsed' })
       emit({ type: 'refreshStarted' })
       renewal.run()
     }, wait)
@@ -285,6 +294,7 @@ export function createTokenManager(deps: {
     },
     credential: () => cred?.token ?? null,
     voiceToken: () => voice?.token ?? null,
+    voiceLapsed,
     sessionId: () => cred?.sessionId ?? null,
     callEnded() {
       if (!held) return

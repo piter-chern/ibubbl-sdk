@@ -72,6 +72,14 @@ describe('backend PR-1 response shapes', () => {
     expect(Object.keys(fixture.calls_end.beacon_body).sort()).toEqual(['attempt_id', 'credential'])
   })
 
+  test('POST /calls/end {call_id} (d519ce9, live test F1/F3): endLiveCall()\'s shape ends this session\'s own outbound call too; another tab of the same user gets 403 call_owned_elsewhere', () => {
+    expect(Object.keys(fixture.calls_end.by_call_id_own_outbound.request)).toEqual(['call_id'])
+    expect(fixture.calls_end.by_call_id_own_outbound.request.call_id).toBe(fixture.call_by_attempt.id)
+    expect(fixture.calls_end.by_call_id_own_outbound.status).toBe(204)
+    const owned = mapHttpFailure(403, fixture.errors.call_owned_elsewhere.body, null, 'call', NOW, 'call')
+    expect([owned.code, owned.status, owned.message]).toEqual(['call_owned_elsewhere', 403, fixture.errors.call_owned_elsewhere.body.detail.message])
+  })
+
   test('GET /calls/live is {calls: [...]} (not {data})', () => {
     expect(readLiveCalls(fixture.calls_live)).toEqual([
       { id: fixture.calls_live.calls[0]?.id, direction: 'inbound', lineNumber: '+19175550111', ownedHere: false },
@@ -104,6 +112,7 @@ describe('backend PR-1 response shapes', () => {
       rate_limited: ['rate_limited', 'token'],
       call_limits_unavailable: ['call_failed', 'call'],
       suppression_unavailable: ['suppression_unavailable', 'call'],
+      call_owned_elsewhere: ['call_owned_elsewhere', 'call'],
       twilio_voice_not_configured: ['token_unavailable', 'token'],
     }
     expect(Object.keys(fixture.errors).filter((k) => k !== 'by_attempt_not_found').sort()).toEqual(Object.keys(want).sort())

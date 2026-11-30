@@ -228,7 +228,7 @@ export class Dialer {
     return this.#engine.getSnapshot().isReady
   }
 
-  /** The calling limits, when known. */
+  /** The calling limits, when known. The `at_once` limits count outbound calls in progress and answered incoming calls (a ringing call doesn't count); every other limit counts outbound calls only. */
   get allowance(): CallAllowance | null {
     return this.#engine.getSnapshot().allowance
   }
@@ -248,7 +248,7 @@ export class Dialer {
     return this.#engine.getSnapshot().liveCalls
   }
 
-  /** Ends a live call by id; CallOwnedElsewhereError when another tab or user owns it, `call_not_found` when this session can no longer see the call (it is over). */
+  /** Ends a live call by id: this session's own call, inbound or outbound. CallOwnedElsewhereError when another tab or app of the same user (`external_user_id`) owns it; `call_not_found` when the call is over, belongs to another user, or this session can't see it. */
   async endLiveCall(callId: string): Promise<void> {
     if (typeof callId !== 'string' || !callId) throw new DialerError('invalid_state', 'endLiveCall() takes a call id.')
     try {
@@ -334,7 +334,7 @@ export class Dialer {
   #deliver(e: EngineEvent) {
     if (e.target === 'call') {
       const call = this.#callFor(e.callRef)
-      call?._deliver(e.event, e.durationS)
+      call?._deliver(e.event, e.durationS, e.error)
       if (e.event.name === 'closed') this.#calls.delete(e.callRef)
       return
     }

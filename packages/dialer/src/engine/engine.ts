@@ -72,7 +72,9 @@ export type DialerEngineEvent =
 /** What the engine tells the API. */
 export type EngineEvent =
   | { readonly target: 'dialer'; readonly event: DialerEngineEvent }
-  | { readonly target: 'call'; readonly callRef: string; readonly event: CallPublicEvent; readonly durationS: number | null }
+  /** error: the backend's refusal behind a call's `error`/`closed` event (its sentence, status and
+   *  detail, the same as the rejection of call()); null for errors that have no backend answer. */
+  | { readonly target: 'call'; readonly callRef: string; readonly event: CallPublicEvent; readonly durationS: number | null; readonly error: EngineErrorData | null }
 
 /** The "Calling from" preview of conversationLineFor(). */
 export type { LinePreview, PreviewLine } from '../backend/wire-readers.js'
@@ -267,9 +269,17 @@ export function createEngineCore(deps: EngineDeps): Engine {
   registry.add(DIALER_SCOPE, 'listener', lifecycle.onPageHide(() => pageHide()))
   registry.add(DIALER_SCOPE, 'listener', lifecycle.onPageShow((e) => {
     if (e.persisted) dispatchDialer({ type: 'pageshowPersisted' })
+    else if (dialer.status !== 'idle') wakeCheck()
   }))
-  registry.add(DIALER_SCOPE, 'listener', lifecycle.onVisible(() => dispatchDialer({ type: 'wallClockCheck' })))
-  registry.add(DIALER_SCOPE, 'listener', lifecycle.onResume(() => dispatchDialer({ type: 'wallClockCheck' })))
+  registry.add(DIALER_SCOPE, 'listener', lifecycle.onVisible(() => wakeCheck()))
+  registry.add(DIALER_SCOPE, 'listener', lifecycle.onResume(() => wakeCheck()))
+
+  /** A tab that wakes (visible, resume, pageshow): if its timers were frozen past the voice token's
+   *  expiry, its registration lapsed with it — say so and register again (live test F5: Safari
+   *  background tabs missed rings while reporting ready). Otherwise refresh when one is due. */
+  function wakeCheck() {
+    dispatchDialer(tokens.voiceLapsed() ? { type: 'registrationLapsed', callLive: hasLiveCall() } : { type: 'wallClockCheck' })
+  }
   registry.add(DIALER_SCOPE, 'listener', lifecycle.onOnline(() => {
     for (const p of callsApi.pendingEnds()) p.runNow()
     dispatchDialer({ type: 'online' })
@@ -374,8 +384,10 @@ export function createEngineCore(deps: EngineDeps): Engine {
   }
 
   /** This tab's answered calls (F13: listed at once, from local state) plus the server's rows for
-   *  other tabs. A server row for one of this tab's calls (live or just closed) is dropped: local
-   *  state is newer. Returns the same array until the content changes. */
+   *  other tabs. A server row for a call this tab owned (live, or just closed: placed here or
+   *  answered here) is dropped: local state is newer. A call that only rang here and closed
+   *  (answered elsewhere, missed, ignored) is someone else's now, so its server row stays (live
+   *  test F2). Returns the same array until the content changes. */
   function mergedLiveCalls(): readonly LiveCall[] {
     const own: LiveCall[] = []
     for (const c of calls.values()) {
@@ -390,7 +402,7 @@ export function createEngineCore(deps: EngineDeps): Engine {
       own.push(row)
     }
     const local = new Set<string>(own.map((r) => r.id))
-    for (const m of recent.values()) if (m.callId) local.add(m.callId)
+    for (const m of recent.values()) if (m.callId && (m.direction === 'outbound' || m.opened)) local.add(m.callId)
     const next = [...own, ...serverLive.filter((r) => !local.has(r.id))]
     const signature = next.map((r) => `${r.id}|${r.direction}|${r.lineNumber ?? ''}|${r.ownedHere ? 1 : 0}`).join(',')
     if (signature !== liveSignature) {
@@ -500,6 +512,9 @@ export function createEngineCore(deps: EngineDeps): Engine {
       case 'allowance':
         setAllowance(e.allowance)
         return
+      case 'lapsed':
+        dispatchDialer({ type: 'registrationLapsed', callLive: hasLiveCall() })
+        return
     }
   }
   let lastFailure: BackendError | null = null
@@ -525,7 +540,9 @@ export function createEngineCore(deps: EngineDeps): Engine {
         dispatchDialer({ type: 'registered' })
         return
       case 'unregistered':
-        dispatchDialer({ type: 'unregistered' })
+        // Dropped because the voice token lapsed (a frozen tab): a lapse recovery, not a lost slot, so it
+        // doesn't use the one re-register. With a call live, the plain path keeps its re-register.
+        dispatchDialer(tokens.voiceLapsed() && !hasLiveCall() ? { type: 'registrationLapsed', callLive: false } : { type: 'unregistered' })
         return
       case 'tokenWillExpire':
         dispatchDialer({ type: 'tokenWillExpire' })
@@ -534,6 +551,13 @@ export function createEngineCore(deps: EngineDeps): Engine {
         dispatchDialer({ type: 'tokenRejected' })
         return
       case 'deviceError':
+        // Live test F7: a network blip during a call brought 2–3 connection errors from the device though the
+        // call recovered. While a call is answered (it has its own reconnecting / closed), or the dialer is
+        // already degraded or offline (its warning says so), such an error is logged, not emitted.
+        if (e.code === 'connection_failed' && (dialer.status === 'degraded' || !dialer.online || [...calls.values()].some((c) => c.model.status === 'open' || c.model.status === 'reconnecting'))) {
+          log.warn('dialer.error', { code: e.code, source: 'device', suppressed: true })
+          return
+        }
         if (throttle.allow({ code: e.code, source: 'device' }, clock.now())) {
           emitDialer({ name: 'error', error: errorInfo(e.code) })
           log.warn('dialer.error', { code: e.code, source: 'device' })
@@ -760,7 +784,7 @@ export function createEngineCore(deps: EngineDeps): Engine {
         })()
         return
       }
-      const map: Record<string, RefreshReason> = { rejected: 'rejected', expiring: 'expiring', online: 'online', wall_clock: 'wall_clock', reconnect: 'reconnect', restart: 'restart' }
+      const map: Record<string, RefreshReason> = { rejected: 'rejected', expiring: 'expiring', online: 'online', wall_clock: 'wall_clock', reconnect: 'reconnect', restart: 'restart', lapsed: 'lapsed' }
       tokens.refresh(map[e.reason] ?? 'expiring')
     },
     'transport.register': () => {
@@ -828,7 +852,12 @@ export function createEngineCore(deps: EngineDeps): Engine {
       const m = calls.get(e.callRef)?.model ?? recent.get(e.callRef)
       const durationS = e.event.name === 'closed' && m?.openedAt != null ? Math.max(0, Math.round((clock.now() - m.openedAt) / 1000)) : null
       if (e.event.name === 'error') log.warn('call.error', { call_ref: e.callRef, code: e.event.error.code })
-      outbox.push({ target: 'call', callRef: e.callRef, event: e.event, durationS })
+      // A refused prepare: the call's error and closed carry the backend's sentence (live test F11). This runs
+      // inside the transition, before settlePending() takes the prepare error away.
+      const info = e.event.name === 'error' ? e.event.error : e.event.name === 'closed' ? e.event.error : null
+      const refused = info ? prepareErrors.get(e.callRef) : undefined
+      const error = refused && info && refused.code === info.code ? engineError(refused) : null
+      outbox.push({ target: 'call', callRef: e.callRef, event: e.event, durationS, error })
     },
     'beacon.end': (e) => {
       const c = tokens.credential()

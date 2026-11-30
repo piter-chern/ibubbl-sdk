@@ -20,6 +20,7 @@ type AllowanceLine = {
     calls_last_hour: AllowanceCounter;
     calls_today: AllowanceCounter;
     numbers_today: AllowanceCounter;
+    /** This line's calls in progress at once: outbound calls placed and incoming calls answered (a call that only rings doesn't count). */
     at_once: AllowanceCounter;
 };
 /** The backend's allowance (dialer mints, /embed/dialer/launch, /token,
@@ -27,6 +28,7 @@ type AllowanceLine = {
 type CallAllowance = {
     mode: 'enforce' | 'shadow';
     resets_at: string;
+    /** This dialer session's limits; `at_once` counts its calls in progress at once: outbound calls placed and incoming calls answered (a call that only rings doesn't count). */
     session: {
         calls_last_10_min: AllowanceCounter;
         at_once: AllowanceCounter;
@@ -34,6 +36,7 @@ type CallAllowance = {
     customer: {
         calls_today: AllowanceCounter;
         numbers_today: AllowanceCounter;
+        /** The account's calls in progress at once: outbound calls placed and incoming calls answered (a call that only rings doesn't count). The other limits count outbound calls only. */
         at_once: AllowanceCounter;
         minutes_today: AllowanceCounter;
     };
@@ -247,7 +250,7 @@ declare const DIALER_ERRORS: {
     readonly audio_blocked: {
         readonly retryable: false;
     };
-    /** The call is owned by another tab or user; only its owner can end it. */
+    /** The call is live in another tab or app of the same user (the same `external_user_id`); only that session can end it. Another user's call is `call_not_found`. */
     readonly call_owned_elsewhere: {
         readonly retryable: false;
     };
@@ -343,7 +346,10 @@ declare function microphoneDetail(name: string | null | undefined): MicrophoneDe
  *  an answer here gets one bare 'cancel' from the voice service whatever
  *  happened, so the dialer asks the backend (Task #457): answered_elsewhere,
  *  missed or an inbound cancelled when it says so, not_answered_here when it
- *  can't. */
+ *  can't. 'busy' (outbound, never answered) is a busy signal: the callee was
+ *  busy, or the call was refused as busy before it rang (e.g. a concurrent-call
+ *  cap); the voice service reports both the same way, so iBubbl's call record
+ *  may say 'failed' where the dialer says 'busy'. */
 type CloseReason = 'completed' | 'failed' | 'rejected' | 'not_answered_here' | 'cancelled' | 'busy' | 'no_answer' | 'missed' | 'answered_elsewhere';
 /** Every close reason, in the contract's order. */
 declare const CLOSE_REASONS: readonly CloseReason[];

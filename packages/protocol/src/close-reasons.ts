@@ -11,7 +11,10 @@ import type { CallDirection, RingOutcome } from './states.js'
  *  an answer here gets one bare 'cancel' from the voice service whatever
  *  happened, so the dialer asks the backend (Task #457): answered_elsewhere,
  *  missed or an inbound cancelled when it says so, not_answered_here when it
- *  can't. */
+ *  can't. 'busy' (outbound, never answered) is a busy signal: the callee was
+ *  busy, or the call was refused as busy before it rang (e.g. a concurrent-call
+ *  cap); the voice service reports both the same way, so iBubbl's call record
+ *  may say 'failed' where the dialer says 'busy'. */
 export type CloseReason =
   | 'completed'
   | 'failed'

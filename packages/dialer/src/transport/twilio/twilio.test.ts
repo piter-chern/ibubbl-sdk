@@ -166,7 +166,8 @@ describe('device', () => {
     await t.register('jwt2', { closeProtection: true, debugLog: false })
     t.updateToken('jwt3')
     expect(device.tokens).toEqual(['jwt1', 'jwt2', 'jwt3'])
-    expect(events.map((e) => e.type)).toEqual(['deviceCreated', 'registered'])
+    // The second register() found the Device registered: it re-affirms (live test F5), it doesn't re-create.
+    expect(events.map((e) => e.type)).toEqual(['deviceCreated', 'registered', 'registered'])
     t.destroy()
     expect(device.destroyed).toBe(true)
     t.updateToken('after')
@@ -363,6 +364,23 @@ describe('review fixes (adapter)', () => {
     expect(device.registerCalls).toBe(2)
   })
 
+  test('F5: register() on a Device that is still registered updates its token and re-affirms; registering says nothing yet', async () => {
+    const { t, device, events } = await transport()
+    events.length = 0
+    await t.register('jwt2', { closeProtection: true, debugLog: false })
+    await tick()
+    expect(events.map((e) => e.type)).toEqual(['registered'])
+    expect(device.tokens.at(-1)).toBe('jwt2')
+    expect(device.registerCalls).toBe(1)
+    expect(FakeDevice.instances.filter((d) => !d.destroyed)).toHaveLength(1)
+    device.state = 'registering'
+    events.length = 0
+    await t.register('jwt3', { closeProtection: true, debugLog: false })
+    await tick()
+    expect(events).toEqual([])
+    t.destroy()
+  })
+
   test('follow-up 1: unregister() leaves the shared ring only when registered, and never throws', async () => {
     const { t, device, events } = await transport()
     t.unregister()
@@ -431,6 +449,8 @@ describe('calls: Twilio events through the adapter into the call machine', () =>
     call.emit('mute', true, call)
     call.emit('reconnecting', new Error('x'))
     call.emit('reconnecting', new Error('x'))
+    // The reconnect lasted past its grace (the engine's timer; live test F7), so it is shown.
+    p.command({ type: 'reconnectGrace', callRef: p.model().callRef })
     call.emit('reconnected')
     call.emit('reconnected')
     // 2.18.3's sample: packetsReceived = this second's delta, totals = cumulative (statsMonitor).

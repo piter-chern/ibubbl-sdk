@@ -4,7 +4,7 @@ import {
   CALL_EVENT_SOURCE, CALL_EVENT_TYPES, CALL_TABLE, isStale, startInboundCall, startOutboundCall, transitionCall,
 } from './call-machine.js'
 import type { CallEvent, CallEventType, CallModel } from './call-machine.js'
-import { endTarget, HOLD_DEADLINE_MS, newCallModel, NO_AUDIO_WARNING, reasonFor } from './call-machine.table.js'
+import { endTarget, HOLD_DEADLINE_MS, newCallModel, NO_AUDIO_WARNING, reasonFor, RECONNECT_GRACE_MS } from './call-machine.table.js'
 import type { Effect } from './effects.js'
 import { CALL_STATUSES, project } from './project.js'
 import type { CallStatus } from './project.js'
@@ -34,6 +34,7 @@ function sample(type: CallEventType, m?: CallModel): CallEvent {
     case 'holdDeadline':
     case 'closeDeadline':
     case 'acceptDeadline':
+    case 'reconnectGrace':
       return { type, ...id }
     case 'disconnected': return { type, cause: 'remote', ...id }
     case 'error': return { type, code: 'call_failed', closed: false, ...id }
@@ -455,6 +456,24 @@ describe('flows', () => {
     expect(kinds(dead.effects)).toContain('transport.disconnect')
     const back = transitionCall(rec.state, { type: 'reconnected', callRef: REF })
     expect(back.effects[0]).toEqual({ kind: 'timer.cancel', scope: REF, name: 'holdDeadline' })
+  })
+
+  test('F7: a reconnect shorter than RECONNECT_GRACE_MS shows nothing; a longer one shows reconnecting → reconnected once', () => {
+    const blip = transitionCall(modelIn('open'), { type: 'reconnecting', callRef: REF })
+    expect(blip.state).toMatchObject({ status: 'reconnecting', lastPublic: 'open' })
+    expect(blip.effects).toEqual([
+      { kind: 'timer.start', scope: REF, name: 'holdDeadline', ms: HOLD_DEADLINE_MS, jitter: false },
+      { kind: 'timer.start', scope: REF, name: 'reconnectGrace', ms: RECONNECT_GRACE_MS, jitter: false },
+    ])
+    const quiet = transitionCall(blip.state, { type: 'reconnected', callRef: REF })
+    expect(quiet.state).toMatchObject({ status: 'open', lastPublic: 'open' })
+    expect(quiet.effects).toEqual([{ kind: 'timer.cancel', scope: REF, name: 'holdDeadline' }, { kind: 'timer.cancel', scope: REF, name: 'reconnectGrace' }])
+    const shown = run(blip.state, [{ type: 'reconnectGrace', callRef: REF }, { type: 'reconnectGrace', callRef: REF }, { type: 'reconnected', callRef: REF }])
+    expect(shown.outcomes).toEqual(['applied', 'ignored', 'applied'])
+    expect(kinds(shown.effects)).toEqual(['emit:state', 'emit:reconnecting', 'timer.cancel', 'emit:state', 'emit:reconnected'])
+    // A late grace timer after the blip ended is ignored; a hang-up during a hidden blip closes as usual.
+    expect(transitionCall(quiet.state, { type: 'reconnectGrace', callRef: REF }).outcome).toBe('ignored')
+    expect(transitionCall(blip.state, { type: 'hangup' }).state.status).toBe('closing')
   })
 
   test('no audio after open → one no_audio warning', () => {

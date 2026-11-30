@@ -1,5 +1,11 @@
 # @ibubbl/dialer-react
 
+## 0.2.1
+
+### Patch Changes
+
+- Released with `@ibubbl/dialer` 0.2.1, which it now needs (peer `^0.2.1`): upgrade both together. No API changes of its own.
+
 ## 0.2.0
 
 ### Minor Changes

@@ -198,7 +198,7 @@ declare class RateLimitedError extends DialerError {
         detail?: Readonly<Record<string, unknown>> | null;
     });
 }
-/** The call is owned by another tab or user; only its owner can end it. */
+/** The call is live in another tab or app of the same user (the same `external_user_id`); only that session can end it. Another user's call is `call_not_found`. */
 declare class CallOwnedElsewhereError extends DialerError {
     /** From a call_owned_elsewhere refusal. */
     constructor(message: string, extras?: {
@@ -234,7 +234,7 @@ type DialerWarningName = (typeof DIALER_WARNINGS)[number]['name'];
 
 /** How a call ended. */
 type CallClosedInfo = {
-    /** The one close reason. */
+    /** The one close reason. `busy`: the callee was busy, or the call was refused as busy before it rang (e.g. a concurrent-call cap); the SDK can't tell these apart, and iBubbl's call record may then say `failed`. */
     readonly reason: CloseReason;
     /** For `failed`: why. */
     readonly error: DialerError | null;
@@ -490,7 +490,7 @@ declare class Dialer {
     get status(): DialerStatus;
     /** Calls can be placed and received. */
     get isReady(): boolean;
-    /** The calling limits, when known. */
+    /** The calling limits, when known. The `at_once` limits count outbound calls in progress and answered incoming calls (a ringing call doesn't count); every other limit counts outbound calls only. */
     get allowance(): CallAllowance | null;
     /** The browser lets the SDK play audio (the ringtone is audible). */
     get audioPlayable(): boolean;
@@ -498,7 +498,7 @@ declare class Dialer {
     get sessionId(): string | null;
     /** The same user's answered live calls: this tab's own (`ownedHere: true`, at once) and other tabs' (`ownedHere: false`, from a 30 s poll). */
     get liveCalls(): readonly LiveCall[];
-    /** Ends a live call by id; CallOwnedElsewhereError when another tab or user owns it, `call_not_found` when this session can no longer see the call (it is over). */
+    /** Ends a live call by id: this session's own call, inbound or outbound. CallOwnedElsewhereError when another tab or app of the same user (`external_user_id`) owns it; `call_not_found` when the call is over, belongs to another user, or this session can't see it. */
     endLiveCall(callId: string): Promise<void>;
     /** The microphones and speakers, and which are selected. */
     devices(): Promise<AudioDevices>;

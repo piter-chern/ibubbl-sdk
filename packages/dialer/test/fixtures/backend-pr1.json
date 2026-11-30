@@ -1,5 +1,5 @@
 {
-  "_source": "imessage-platform-backend origin/main a6d2884 (PR #163 + #165 by-attempt / attempt_id end): app/routers/v1_dialer_tokens.py mint(), app/routers/dialer_embed.py voice_token / _sdk_prepared / lines_for (dialer_sdk_calls.LineChoice.preview) / live_calls / call_details / ring_outcome_here, app/services/dialer_session_service.py codes. One example per shape; values are fake. suppression_unavailable: backend PR-2 (feat/call-suppression 0776eb1, both prepare paths).",
+  "_source": "imessage-platform-backend origin/main a6d2884 (PR #163 + #165 by-attempt / attempt_id end): app/routers/v1_dialer_tokens.py mint(), app/routers/dialer_embed.py voice_token / _sdk_prepared / lines_for (dialer_sdk_calls.LineChoice.preview) / live_calls / call_details / ring_outcome_here, app/services/dialer_session_service.py codes. One example per shape; values are fake. suppression_unavailable: backend PR-2 (feat/call-suppression 0776eb1, both prepare paths). call_owned_elsewhere + calls_end.by_call_id_own_outbound: d519ce9 (live-test F1/F3: an SDK session's {call_id} ends its own call of either direction; another session of the same external_user_id gets 403).",
   "mint": {
     "token": "t_7f3c2a91d4e8.aZ9xQ2mN7pL4kR8sT1vW3yB6cD0eF5gH",
     "session_id": "4f1d2c3b-5a6e-4d7f-8a9b-0c1d2e3f4a5b",
@@ -357,6 +357,15 @@
           "message": "This call can't be placed right now. Try again later."
         }
       }
+    },
+    "call_owned_elsewhere": {
+      "status": 403,
+      "body": {
+        "detail": {
+          "error": "call_owned_elsewhere",
+          "message": "This call is live in another tab or app of this user; end it there."
+        }
+      }
     }
   },
   "call_by_attempt": {
@@ -377,6 +386,12 @@
     "by_attempt_id_outbound": {
       "request": {
         "attempt_id": "5e0b0c8a-3333-4d7a-8a1e-2b9c0d4e5f60"
+      },
+      "status": 204
+    },
+    "by_call_id_own_outbound": {
+      "request": {
+        "call_id": "0d1e2f30-8888-4b5c-8d6e-7f8091a2b3c8"
       },
       "status": 204
     },

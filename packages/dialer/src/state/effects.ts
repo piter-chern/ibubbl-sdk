@@ -5,7 +5,7 @@
 import type { CloseReason, DialerErrorInfo, CallState, TokenRequestReason } from '@ibubbl/dialer-protocol'
 
 /** Timers the state machines start (the engine owns the clock). */
-export type TimerName = 'outcomeDeadline' | 'audioDeadline' | 'holdDeadline' | 'closeDeadline' | 'acceptDeadline' | 'reregister' | 'registrationStable'
+export type TimerName = 'outcomeDeadline' | 'audioDeadline' | 'holdDeadline' | 'closeDeadline' | 'acceptDeadline' | 'reconnectGrace' | 'reregister' | 'registrationStable'
 
 /** What a /calls/end targets. */
 export type EndTargetRef = { readonly callId: string } | { readonly attemptId: string }
@@ -32,7 +32,7 @@ export type DialerPublicEvent =
   | { readonly name: 'destroyed' }
 
 /** Why the dialer asks for a token. */
-export type TokenRefreshReason = TokenRequestReason | 'rejected' | 'expiring' | 'online' | 'wall_clock'
+export type TokenRefreshReason = TokenRequestReason | 'rejected' | 'expiring' | 'online' | 'wall_clock' | 'lapsed'
 
 /** Every effect. */
 export type Effect =

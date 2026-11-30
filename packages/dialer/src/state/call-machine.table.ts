@@ -8,7 +8,8 @@
 //
 // Guarantees, each pinned by a test: exactly one `closed` per call with one
 // reason; `accepted` only for →open from ringing/accepting; `reconnected`
-// only for reconnecting→open; an error never ends an answered call unless
+// only for a shown reconnecting→open (a blip under RECONNECT_GRACE_MS shows
+// neither); an error never ends an answered call unless
 // the transport says it closed it (B4); a ringing inbound call is never
 // rejected, only ignored (#455/#473); page close runs synchronously.
 
@@ -27,6 +28,9 @@ export const CLOSE_DEADLINE_MS = 5_000
 /** The voice service ends a call that stays reconnecting past its 30 s hold;
  *  this backstop closes it ourselves a little later. */
 export const HOLD_DEADLINE_MS = CALL_SIGNALING_HOLD_MS + 5_000
+/** A reconnect that recovers within this long is not shown (live test F7: Safari flapped
+ *  reconnecting → reconnected within 140 ms): `reconnecting` goes out only once it lasts. */
+export const RECONNECT_GRACE_MS = 250
 /** The SDK's own warning when no audio arrived. */
 export const NO_AUDIO_WARNING = 'no_audio'
 
@@ -97,6 +101,7 @@ export type CallEvent =
   | ({ readonly type: 'holdDeadline' } & Ids)
   | ({ readonly type: 'closeDeadline' } & Ids)
   | ({ readonly type: 'acceptDeadline' } & Ids)
+  | ({ readonly type: 'reconnectGrace' } & Ids)
   // lifecycle
   | { readonly type: 'pagehide' }
   /** destroy(): like pagehide, but a ringing call's local ignore is the dialer machine's (R7-1). */
@@ -111,7 +116,7 @@ export const CALL_EVENT_TYPES: readonly CallEventType[] = [
   'ringing', 'accepted', 'reconnecting', 'reconnected', 'disconnected', 'cancelled', 'rejected', 'error', 'transportClosed',
   'audioArrived', 'warning', 'warningCleared', 'muted',
   'prepared', 'prepareFailed', 'details', 'outcome',
-  'outcomeDeadline', 'audioDeadline', 'holdDeadline', 'closeDeadline', 'acceptDeadline',
+  'outcomeDeadline', 'audioDeadline', 'holdDeadline', 'closeDeadline', 'acceptDeadline', 'reconnectGrace',
   'pagehide', 'teardown',
 ]
 
@@ -125,7 +130,7 @@ export const CALL_EVENT_SOURCE: { readonly [T in CallEventType]: CallEventSource
   cancelled: 'transport', rejected: 'transport', error: 'transport', transportClosed: 'transport', audioArrived: 'transport',
   warning: 'transport', warningCleared: 'transport', muted: 'transport',
   prepared: 'backend', prepareFailed: 'backend', details: 'backend', outcome: 'backend',
-  outcomeDeadline: 'timer', audioDeadline: 'timer', holdDeadline: 'timer', closeDeadline: 'timer', acceptDeadline: 'timer',
+  outcomeDeadline: 'timer', audioDeadline: 'timer', holdDeadline: 'timer', closeDeadline: 'timer', acceptDeadline: 'timer', reconnectGrace: 'timer',
   pagehide: 'lifecycle', teardown: 'lifecycle',
 }
 
@@ -146,7 +151,7 @@ export type CallTable = { readonly [S in CallStatus]: { readonly [T in CallEvent
 // ---------------------------------------------------------------------------
 
 const emit = (m: CallModel, event: CallPublicEvent): Effect => ({ kind: 'emit', target: 'call', callRef: m.callRef, event })
-type CallTimer = 'outcomeDeadline' | 'audioDeadline' | 'holdDeadline' | 'closeDeadline' | 'acceptDeadline'
+type CallTimer = 'outcomeDeadline' | 'audioDeadline' | 'holdDeadline' | 'closeDeadline' | 'acceptDeadline' | 'reconnectGrace'
 const timerStart = (m: CallModel, name: CallTimer, ms: number): Effect =>
   ({ kind: 'timer.start', scope: m.callRef, name, ms, jitter: false })
 const timerCancel = (m: CallModel, name: CallTimer): Effect =>
@@ -299,8 +304,18 @@ const H = {
       { kind: 'transport.disconnect', callRef: m.callRef }, ...end.effects, timerStart(m, 'closeDeadline', CLOSE_DEADLINE_MS),
     ])
   },
-  reconnecting: (m: CallModel): Step => moveTo(m, 'reconnecting', {}, [], [emit(m, { name: 'reconnecting' }), timerStart(m, 'holdDeadline', HOLD_DEADLINE_MS)]),
-  reconnected: (m: CallModel): Step => moveTo(m, 'open', {}, [timerCancel(m, 'holdDeadline')], [emit(m, { name: 'reconnected' })]),
+  // F7: reconnecting is shown only once it lasts RECONNECT_GRACE_MS; until then the public state stays open.
+  reconnecting: (m: CallModel): Step => ({
+    state: { ...m, status: 'reconnecting' },
+    effects: [timerStart(m, 'holdDeadline', HOLD_DEADLINE_MS), timerStart(m, 'reconnectGrace', RECONNECT_GRACE_MS)],
+  }),
+  reconnectGrace: (m: CallModel): Step | null =>
+    m.lastPublic === 'reconnecting' ? null : moveTo(m, 'reconnecting', {}, [], [emit(m, { name: 'reconnecting' })]),
+  reconnected: (m: CallModel): Step =>
+    m.lastPublic === 'reconnecting'
+      ? moveTo(m, 'open', {}, [timerCancel(m, 'holdDeadline')], [emit(m, { name: 'reconnected' })])
+      // A blip nobody saw: back to open without a word.
+      : { state: { ...m, status: 'open' }, effects: [timerCancel(m, 'holdDeadline'), timerCancel(m, 'reconnectGrace')] },
   holdDeadline: (m: CallModel): Step => {
     const info = errorInfo('connection_failed')
     return closeAndEnd(m, 'failed', info, [emit(m, { name: 'error', error: info }), { kind: 'transport.disconnect', callRef: m.callRef }])
@@ -379,7 +394,7 @@ const BASE = {
   ringing: I, accepted: I, reconnecting: I, reconnected: I, disconnected: I, cancelled: I, rejected: I, error: I,
   transportClosed: I, audioArrived: I, warning: I, warningCleared: I, muted: I,
   prepared: I, prepareFailed: I, details: I, outcome: I,
-  outcomeDeadline: I, audioDeadline: I, holdDeadline: I, closeDeadline: I, acceptDeadline: I,
+  outcomeDeadline: I, audioDeadline: I, holdDeadline: I, closeDeadline: I, acceptDeadline: I, reconnectGrace: I,
   pagehide: I, teardown: I,
 } as const satisfies { readonly [T in CallEventType]: Cell<T> }
 
@@ -454,6 +469,7 @@ export const CALL_TABLE: CallTable = {
     details: H.details,
     audioDeadline: H.audioDeadline,
     holdDeadline: H.holdDeadline,
+    reconnectGrace: H.reconnectGrace,
     pagehide: H.pagehideAnswered,
     teardown: H.pagehideAnswered,
   },

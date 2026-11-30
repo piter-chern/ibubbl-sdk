@@ -36,7 +36,7 @@ export const CALL_WARNINGS = [
 
 /** Every dialer warning. */
 export const DIALER_WARNINGS = [
-  w('registration_lost', 'The dialer lost its registration for incoming calls (often another tab took one of the 10 slots) and its one automatic retry failed.', 'Show "not receiving calls" with a button that calls dialer.reconnect().'),
+  w('registration_lost', 'The dialer lost its registration for incoming calls: another tab took one of the 10 slots and the one automatic retry failed, or the tab was frozen in the background (Safari) until its voice token expired. A frozen tab registers again by itself and the warning clears; otherwise it stays until reconnect().', 'Show "not receiving calls" with a button that calls dialer.reconnect().'),
   w('offline', 'The browser is offline.', 'Show "offline"; it clears when the network is back.'),
   w('audio_blocked', 'The browser will not play audio yet, so the ringtone is silent (calls and answered audio still work).', 'Show an "Enable sound" button whose click calls dialer.enableAudio().'),
   w('session_mismatch', 'A token refresh returned another session during a live call; the current one is kept until the call ends.', 'Nothing for the rep; log it.'),
