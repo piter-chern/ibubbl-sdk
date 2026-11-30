@@ -5,7 +5,7 @@
 import type { CloseReason, DialerErrorInfo, CallState, TokenRequestReason } from '@ibubbl/dialer-protocol'
 
 /** Timers the state machines start (the engine owns the clock). */
-export type TimerName = 'outcomeDeadline' | 'audioDeadline' | 'holdDeadline' | 'closeDeadline' | 'acceptDeadline' | 'reregister' | 'registrationStable'
+export type TimerName = 'outcomeDeadline' | 'audioDeadline' | 'holdDeadline' | 'closeDeadline' | 'acceptDeadline' | 'reconnectGrace' | 'reregister' | 'registrationStable'
 
 /** What a /calls/end targets. */
 export type EndTargetRef = { readonly callId: string } | { readonly attemptId: string }

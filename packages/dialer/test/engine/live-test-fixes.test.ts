@@ -267,3 +267,61 @@ describe('F7 follow-up: back online without a registration registers at once', (
     expect(h.transport.registerCalls).toBe(registers + 1)
   })
 })
+
+describe('F7: a network blip during a call', () => {
+  async function answered(h: Harness) {
+    await startReady(h)
+    const call = await h.dialer.call('+13475550100')
+    const fc = h.transport.lastCall()
+    fc.emit({ type: 'accepted' })
+    await h.scheduler.advance(0)
+    return { call, fc }
+  }
+
+  test('device connection errors while the call recovers are logged, not emitted as dialer errors', async () => {
+    const h = make()
+    const { call, fc } = await answered(h)
+    const errors: string[] = []
+    h.dialer.on('error', (e) => errors.push(e.code))
+    h.lifecycle.fire('offline')
+    fc.emit({ type: 'reconnecting' })
+    h.transport.emit({ type: 'deviceError', code: 'connection_failed' })
+    h.lifecycle.fire('online')
+    h.transport.emit({ type: 'deviceError', code: 'connection_failed' })
+    await h.scheduler.advance(20_000)
+    // Still reconnecting (the call is answered), back online: suppressed too.
+    h.transport.emit({ type: 'deviceError', code: 'connection_failed' })
+    fc.emit({ type: 'reconnected' })
+    expect(call.state).toBe('open')
+    expect(errors).toEqual([])
+    expect(h.logs.filter((l) => l.entry.event === 'dialer.error' && l.entry.fields?.['suppressed'] === true)).toHaveLength(3)
+  })
+
+  test('with no call and the dialer ready, a device connection error is still reported', async () => {
+    const h = make()
+    await startReady(h)
+    const errors: string[] = []
+    h.dialer.on('error', (e) => errors.push(e.code))
+    h.transport.emit({ type: 'deviceError', code: 'connection_failed' })
+    expect(errors).toEqual(['connection_failed'])
+  })
+
+  test('Safari\'s flap: reconnecting → reconnected, then another pair within 140 ms → one reconnecting and one reconnected', async () => {
+    const h = make()
+    const { call, fc } = await answered(h)
+    const events: string[] = []
+    call.on('reconnecting', () => events.push('reconnecting'))
+    call.on('reconnected', () => events.push('reconnected'))
+    call.on('state', (s) => events.push(`state ${s}`))
+    fc.emit({ type: 'reconnecting' })
+    await h.scheduler.advance(20_000)
+    fc.emit({ type: 'reconnected' })
+    await h.scheduler.advance(10)
+    fc.emit({ type: 'reconnecting' })
+    await h.scheduler.advance(140)
+    fc.emit({ type: 'reconnected' })
+    await h.scheduler.advance(1_000)
+    expect(events).toEqual(['state reconnecting', 'reconnecting', 'state open', 'reconnected'])
+    expect(call.state).toBe('open')
+  })
+})

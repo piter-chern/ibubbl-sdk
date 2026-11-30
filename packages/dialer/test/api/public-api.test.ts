@@ -4,6 +4,7 @@
 
 import { describe, expect, test } from 'vitest'
 import type { Call } from '../../src/index.js'
+import { RECONNECT_GRACE_MS } from '../../src/state/call-machine.table.js'
 import { createHarness, startReady } from '../fakes/harness.js'
 
 function record(call: Call): string[] {
@@ -39,6 +40,8 @@ describe('public API', () => {
     await h.dialer.setInputDevice('mic-usb')
     fc.emit({ type: 'warning', name: 'ice-connectivity-lost' })
     fc.emit({ type: 'reconnecting' })
+    // Shown once it lasts RECONNECT_GRACE_MS (a shorter blip shows nothing: live test F7).
+    await h.scheduler.advance(RECONNECT_GRACE_MS)
     fc.emit({ type: 'reconnected' })
     fc.emit({ type: 'warningCleared', name: 'ice-connectivity-lost' })
     call.hangup()

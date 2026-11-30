@@ -551,6 +551,13 @@ export function createEngineCore(deps: EngineDeps): Engine {
         dispatchDialer({ type: 'tokenRejected' })
         return
       case 'deviceError':
+        // Live test F7: a network blip during a call brought 2–3 connection errors from the device though the
+        // call recovered. While a call is answered (it has its own reconnecting / closed), or the dialer is
+        // already degraded or offline (its warning says so), such an error is logged, not emitted.
+        if (e.code === 'connection_failed' && (dialer.status === 'degraded' || !dialer.online || [...calls.values()].some((c) => c.model.status === 'open' || c.model.status === 'reconnecting'))) {
+          log.warn('dialer.error', { code: e.code, source: 'device', suppressed: true })
+          return
+        }
         if (throttle.allow({ code: e.code, source: 'device' }, clock.now())) {
           emitDialer({ name: 'error', error: errorInfo(e.code) })
           log.warn('dialer.error', { code: e.code, source: 'device' })

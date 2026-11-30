@@ -449,6 +449,8 @@ describe('calls: Twilio events through the adapter into the call machine', () =>
     call.emit('mute', true, call)
     call.emit('reconnecting', new Error('x'))
     call.emit('reconnecting', new Error('x'))
+    // The reconnect lasted past its grace (the engine's timer; live test F7), so it is shown.
+    p.command({ type: 'reconnectGrace', callRef: p.model().callRef })
     call.emit('reconnected')
     call.emit('reconnected')
     // 2.18.3's sample: packetsReceived = this second's delta, totals = cumulative (statsMonitor).
