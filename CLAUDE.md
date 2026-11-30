@@ -54,9 +54,9 @@ needs `.dependency-cruiser.cjs` and this table changed in the same commit.
   private-internals use.
 - Twilio's numeric error codes (20xxx / 31xxx / 53xxx) are named only in
   `src/transport/twilio/**` (`twilio-errors.ts`): everything else, the protocol
-  package included, sees protocol codes and `CallErrorFact`s. Raw codes go to
-  debug logs only, through the redactor. ESLint (`no-restricted-syntax`)
-  enforces it.
+  package included, sees protocol codes and `CallErrorFact`s. Raw codes never
+  leave the adapter: logs carry the mapped protocol code too. ESLint
+  (`no-restricted-syntax`) enforces it.
 - `src/state/**` is pure: no clock, timers, I/O, randomness.
 - No clock read or timer at import time anywhere.
 - No default exports (config files that a tool reads by default export are the

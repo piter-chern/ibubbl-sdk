@@ -90,7 +90,7 @@ test('every backend refusal of /embed/dialer/* maps to a stable code', () => {
     [422, 'premium_calling_disabled', 'dial', 'number_not_allowed'],
     [503, 'no_active_line', 'dial', 'line_unavailable'],
     [409, 'no_owner_rep', 'dial', 'line_unavailable'],
-    [500, 'twilio_voice_not_configured', 'token', 'token_unavailable'],
+    [500, 'calling_unavailable', 'token', 'token_unavailable'],
   ]
   for (const [status, code, source, want] of rows) {
     assert.strictEqual(errorForApi({ status, code }, source), want, `${status} ${code} @${source}`)

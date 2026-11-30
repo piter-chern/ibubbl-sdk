@@ -36,7 +36,7 @@ describe('the HTTP rows of the error table', () => {
     [500, null, 'token', 'token_unavailable'],
     [503, { detail: { error: 'suppression_unavailable', message: 'x' } }, 'call', 'suppression_unavailable'],
     [503, { detail: { error: 'call_limits_unavailable' } }, 'call', 'call_failed'],
-    [500, { detail: { error: 'twilio_voice_not_configured' } }, 'token', 'token_unavailable'],
+    [500, { detail: { error: 'calling_unavailable' } }, 'token', 'token_unavailable'],
     [502, { detail: { error: 'whatever' } }, 'call', 'call_failed'],
     [422, { detail: { error: 'line_not_allowed' } }, 'call', 'line_not_allowed'],
     [422, { detail: { error: 'number_suppressed' } }, 'call', 'number_suppressed'],

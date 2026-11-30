@@ -635,7 +635,7 @@ describe('Twilio codes stay in the adapter (moved from @ibubbl/dialer-protocol b
     expect(classifyTwilioError(31402, 'outbound', false)).toEqual({ cause: 'failed', code: 'microphone_unavailable' })
   })
 
-  test('the raw Twilio code reaches debug logs only, through the redactor', async () => {
+  test('the raw Twilio code never leaves the adapter: debug logs carry the mapped code', async () => {
     const entries: LogEntry[] = []
     const log = createLog({ level: 'debug', logger: { error: (e) => entries.push(e), warn: (e) => entries.push(e), info: (e) => entries.push(e), debug: (e) => entries.push(e) } })
     const call = new FakeTwilioCall({ From: '+13475550100' })
@@ -644,9 +644,10 @@ describe('Twilio codes stay in the adapter (moved from @ibubbl/dialer-protocol b
     handle.on((e) => seen.push(e))
     call.emit('error', { code: 31009 })
     await tick()
-    expect(entries).toEqual([{ event: 'transport.event', fields: { event: 'call-error', raw_code: 31009 } }])
+    expect(entries).toEqual([{ event: 'transport.event', fields: { event: 'call-error', code: 'connection_failed' } }])
     expect(seen).toEqual([{ type: 'error', code: 'connection_failed', closed: false }])
     expect(JSON.stringify(seen)).not.toContain('31009')
+    expect(JSON.stringify(entries)).not.toContain('31009')
   })
 })
 

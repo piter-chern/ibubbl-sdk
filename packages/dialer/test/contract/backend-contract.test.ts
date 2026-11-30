@@ -113,7 +113,7 @@ describe('backend PR-1 response shapes', () => {
       call_limits_unavailable: ['call_failed', 'call'],
       suppression_unavailable: ['suppression_unavailable', 'call'],
       call_owned_elsewhere: ['call_owned_elsewhere', 'call'],
-      twilio_voice_not_configured: ['token_unavailable', 'token'],
+      calling_unavailable: ['token_unavailable', 'token'],
     }
     expect(Object.keys(fixture.errors).filter((k) => k !== 'by_attempt_not_found').sort()).toEqual(Object.keys(want).sort())
     for (const [name, e] of Object.entries(fixture.errors)) {
