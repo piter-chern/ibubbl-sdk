@@ -1,5 +1,12 @@
 # @ibubbl/dialer-protocol
 
+## 0.2.0
+
+### Minor Changes
+
+- New error code `call_not_found` (not retryable): this dialer session can't see that call. It is unknown, belongs to another session, is too old, or is already over.
+- `AllowanceLine` has a new field, `line_id: string | null`: the line's ID (the oldest of your lines with this number if several share it), to match against `dialer.lines[].id`. A backend that doesn't send it gives null or leaves it out; treat absent as null. `readAllowance()` accepts both.
+
 ## 0.1.0
 
 ### Minor Changes

@@ -1,5 +1,11 @@
 # @ibubbl/dialer-server
 
+## 0.2.0
+
+### Minor Changes
+
+- Released with `@ibubbl/dialer-protocol` 0.2.0 (new error code `call_not_found`, `AllowanceLine.line_id`). No API changes of its own.
+
 ## 0.1.0
 
 ### Minor Changes
