@@ -17,7 +17,7 @@ export function allowance(overrides: Partial<CallAllowance> = {}): CallAllowance
     resets_at: '2026-11-29T05:00:00Z',
     session: { calls_last_10_min: c(0, 10), at_once: c(0, 1) },
     customer: { calls_today: c(0, 100), numbers_today: c(0, 50), at_once: c(0, 1), minutes_today: c(0, null) },
-    lines: [{ line_number: '+19175550111', state: 'ok', calls_last_minute: c(0, 5), calls_last_hour: c(0, 60), calls_today: c(0, 100), numbers_today: c(0, 50), at_once: c(0, 1) }],
+    lines: [{ line_id: 'line_1', line_number: '+19175550111', state: 'ok', calls_last_minute: c(0, 5), calls_last_hour: c(0, 60), calls_today: c(0, 100), numbers_today: c(0, 50), at_once: c(0, 1) }],
     ...overrides,
   }
 }
