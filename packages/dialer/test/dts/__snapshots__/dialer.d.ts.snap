@@ -498,7 +498,7 @@ declare class Dialer {
     get sessionId(): string | null;
     /** The same user's answered live calls: this tab's own (`ownedHere: true`, at once) and other tabs' (`ownedHere: false`, from a 30 s poll). */
     get liveCalls(): readonly LiveCall[];
-    /** Ends a live call by id; CallOwnedElsewhereError when another tab or user owns it. */
+    /** Ends a live call by id; CallOwnedElsewhereError when another tab or user owns it, `call_not_found` when this session can no longer see the call (it is over). */
     endLiveCall(callId: string): Promise<void>;
     /** The microphones and speakers, and which are selected. */
     devices(): Promise<AudioDevices>;

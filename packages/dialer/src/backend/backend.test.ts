@@ -48,6 +48,20 @@ describe('the HTTP rows of the error table', () => {
     expect(mapHttpFailure(status, body, null, kind, NOW).code).toBe(want)
   })
 
+  // A route that names one call (subject 'call'): only iBubbl's own not_found is call_not_found.
+  test.each([
+    [404, { detail: { error: 'not_found', message: 'No recent call of yours with that id.' } }, 'call', 'call', 'call_not_found'],
+    [404, { detail: { error: 'not_found' } }, 'call', undefined, 'dialer_not_enabled'],
+    [404, { detail: { error: 'not_found' } }, 'token', undefined, 'dialer_not_enabled'],
+    [404, { detail: 'Not Found' }, 'call', 'call', 'dialer_not_enabled'],
+    [404, null, 'call', 'call', 'dialer_not_enabled'],
+    [404, { detail: { error: 'line_not_found' } }, 'call', 'call', 'line_not_found'],
+    [401, { detail: { error: 'session_ended' } }, 'call', 'call', 'session_ended'],
+    [422, { detail: { error: 'not_found' } }, 'call', 'call', 'dialer_not_enabled'],
+  ] as const)('%i %j (%s, subject %s) → %s', (status, body, kind, subject, want) => {
+    expect(mapHttpFailure(status, body, null, kind, NOW, subject).code).toBe(want)
+  })
+
   test('retry hints: call_limit_reached retry_in_s / retry_at; 429 Retry-After seconds or date; 503 too', () => {
     expect(mapHttpFailure(429, { detail: { error: 'call_limit_reached', retry_in_s: 30 } }, null, 'call', NOW).retryAfterMs).toBe(30_000)
     expect(mapHttpFailure(429, { detail: { error: 'call_limit_reached', retry_at: '2026-11-28T12:01:00Z' } }, null, 'call', NOW).retryAfterMs).toBe(60_000)
@@ -182,8 +196,8 @@ describe('the timeout table, one test per entry', () => {
     await expect(p).resolves.toMatchObject({ id: 'call_out' })
     expect(at('warn')).toEqual([])
     expect(at('debug')).toEqual([
-      { event: 'backend.failure', fields: expect.objectContaining({ call: 'callByAttempt', status: 404, not_yet: true }) },
-      { event: 'backend.failure', fields: expect.objectContaining({ call: 'callByAttempt', status: 404, not_yet: true }) },
+      { event: 'backend.failure', fields: expect.objectContaining({ call: 'callByAttempt', status: 404, code: 'call_not_found', routine: true }) },
+      { event: 'backend.failure', fields: expect.objectContaining({ call: 'callByAttempt', status: 404, code: 'call_not_found', routine: true }) },
     ])
 
     // Never recorded: 5 quiet attempts, then exactly one warn saying it gave up.
@@ -211,11 +225,11 @@ describe('the timeout table, one test per entry', () => {
     await expect(r.api.callDetails({ attemptId: 'a4' }, 'call:w')).resolves.toBeNull()
     expect(at('warn')).toEqual([{ event: 'backend.failure', fields: expect.objectContaining({ call: 'callByAttempt', status: 401, code: 'session_ended' }) }])
 
-    // GET /calls/{id} doesn't mark not_found as not-yet: its 404 still warns.
+    // GET /calls/{id} doesn't mark not_found as routine: its 404 still warns, as call_not_found.
     entries.length = 0
     r.fetch.route('GET /calls/*', () => notFound)
     await expect(r.api.callDetails({ callId: 'c9' }, 'call:v')).resolves.toBeNull()
-    expect(at('warn')).toEqual([{ event: 'backend.failure', fields: expect.objectContaining({ call: 'callDetails', status: 404 }) }])
+    expect(at('warn')).toEqual([{ event: 'backend.failure', fields: expect.objectContaining({ call: 'callDetails', status: 404, code: 'call_not_found' }) }])
     expect(at('debug')).toEqual([])
   })
 
@@ -495,5 +509,110 @@ describe('token manager', () => {
     expect(m.sessionId()).toBe('sess_2')
     m.callEnded()
     expect(m.sessionId()).toBe('sess_2')
+  })
+})
+
+describe('backend.failure log levels by route (call_not_found, F9 / F10)', () => {
+  const notFound = { status: 404, body: { detail: { error: 'not_found', message: 'Not found.' } } }
+  const bare404 = { status: 404, body: { detail: 'Not Found' } }
+  function logged() {
+    const entries: { level: LogLevelName; entry: LogEntry }[] = []
+    const record = (level: LogLevelName) => (entry: LogEntry) => { entries.push({ level, entry }) }
+    const log = createLog({ logger: { error: record('error'), warn: record('warn'), info: record('info'), debug: record('debug') }, level: 'debug' })
+    const at = (level: LogLevelName) => entries.filter((e) => e.level === level).map((e) => e.entry)
+    return { entries, log, at }
+  }
+
+  test('/answered 404 not_found warns, as call_not_found (a call that just rang should be visible)', async () => {
+    const l = logged()
+    const r = rig(l.log)
+    r.fetch.route('POST /calls/*/answered', () => notFound)
+    r.api.answered('c1', 'call:x')
+    await r.scheduler.advance(10_000)
+    expect(l.at('warn')).toEqual([{ event: 'backend.failure', fields: expect.objectContaining({ call: 'answered', status: 404, code: 'call_not_found' }) }])
+    expect(r.fetch.count('POST /calls/*/answered')).toBe(1)
+  })
+
+  test('/outcome 404 not_found is routine (info, no warn); a bare 404 still warns', async () => {
+    const l = logged()
+    const r = rig(l.log)
+    r.fetch.route('GET /calls/*/outcome', () => notFound)
+    const p = r.api.outcome('c1', 'call:x')
+    await r.scheduler.advance(5_000)
+    await expect(p).resolves.toBe('unknown')
+    expect(l.at('warn')).toEqual([])
+    expect(l.at('info').length).toBeGreaterThan(0)
+    for (const e of l.at('info')) expect(e).toEqual({ event: 'backend.failure', fields: expect.objectContaining({ call: 'outcome', status: 404, code: 'call_not_found', routine: true }) })
+
+    l.entries.length = 0
+    r.fetch.route('GET /calls/*/outcome', () => bare404)
+    const q = r.api.outcome('c2', 'call:y')
+    await r.scheduler.advance(5_000)
+    await expect(q).resolves.toBe('unknown')
+    expect(l.at('warn').length).toBeGreaterThan(0)
+    for (const e of l.at('warn')) expect(e.fields).toMatchObject({ call: 'outcome', status: 404, code: 'dialer_not_enabled' })
+    expect(l.at('info')).toEqual([])
+  })
+
+  test('/calls/end 404 not_found is routine (info, no warn, no retry); a bare 404 still warns', async () => {
+    const l = logged()
+    const r = rig(l.log)
+    r.fetch.route('POST /calls/end', () => notFound)
+    r.api.end({ call_id: 'c1' })
+    await r.scheduler.advance(60_000)
+    expect(r.fetch.count('POST /calls/end')).toBe(1)
+    expect(l.at('warn')).toEqual([])
+    expect(l.at('info')).toEqual([{ event: 'backend.failure', fields: expect.objectContaining({ call: 'end', status: 404, code: 'call_not_found', routine: true }) }])
+
+    l.entries.length = 0
+    r.fetch.route('POST /calls/end', () => bare404)
+    r.api.end({ call_id: 'c2' })
+    await r.scheduler.advance(60_000)
+    expect(l.at('warn')).toEqual([{ event: 'backend.failure', fields: expect.objectContaining({ call: 'end', status: 404, code: 'dialer_not_enabled' }) }])
+    expect(l.at('info')).toEqual([])
+  })
+
+  test('endLive rejects with call_not_found (info); /token 404 not_found still warns dialer_not_enabled', async () => {
+    const l = logged()
+    const r = rig(l.log)
+    r.fetch.route('POST /calls/end', () => notFound)
+    await expect(r.api.endLive('c1')).rejects.toMatchObject({ code: 'call_not_found', status: 404 })
+    expect(l.at('warn')).toEqual([])
+    expect(l.at('info')).toHaveLength(1)
+
+    l.entries.length = 0
+    r.fetch.route('POST /token', () => notFound)
+    await expect(r.http.request('token', '/token', { method: 'POST', body: {}, credential: 't_cred.secret', kind: 'token' })).rejects.toMatchObject({ code: 'dialer_not_enabled' })
+    expect(l.at('warn')).toEqual([{ event: 'backend.failure', fields: expect.objectContaining({ call: 'token', status: 404, code: 'dialer_not_enabled' }) }])
+  })
+
+  test('/lines/for (F10): 422 invalid_phone while typing logs at debug, never warn; another 422 still warns', async () => {
+    const l = logged()
+    const r = rig(l.log)
+    r.fetch.route('POST /lines/for', () => ({ status: 422, body: { detail: { error: 'invalid_phone', message: 'Enter a valid phone number.' } } }))
+    await expect(r.api.linesFor('+1347')).rejects.toMatchObject({ code: 'invalid_number', status: 422 })
+    expect(l.at('warn')).toEqual([])
+    expect(l.at('debug')).toEqual([{ event: 'backend.failure', fields: expect.objectContaining({ call: 'linesFor', status: 422, code: 'invalid_number', routine: true }) }])
+
+    l.entries.length = 0
+    r.fetch.route('POST /lines/for', () => ({ status: 422, body: { detail: { error: 'international_calling_disabled' } } }))
+    await expect(r.api.linesFor('+447700900123')).rejects.toMatchObject({ code: 'number_not_allowed' })
+    expect(l.at('warn')).toEqual([{ event: 'backend.failure', fields: expect.objectContaining({ call: 'linesFor', status: 422, code: 'number_not_allowed' }) }])
+    expect(l.at('debug')).toEqual([])
+  })
+
+  test('no call route ever logs dialer_not_enabled for iBubbl\'s not_found', async () => {
+    const l = logged()
+    const r = rig(l.log)
+    for (const key of ['GET /calls/by-attempt/*', 'GET /calls/*/outcome', 'POST /calls/*/answered', 'POST /calls/end', 'GET /calls/*']) r.fetch.route(key, () => notFound)
+    void r.api.callDetails({ attemptId: 'a1' }, 'call:a')
+    void r.api.callDetails({ callId: 'c1' }, 'call:b')
+    r.api.answered('c1', 'call:c')
+    void r.api.outcome('c1', 'call:d')
+    r.api.end({ call_id: 'c1' })
+    await r.api.endLive('c1').catch(() => {})
+    await r.scheduler.advance(60_000)
+    expect(l.entries.length).toBeGreaterThan(0)
+    expect(JSON.stringify(l.entries)).not.toContain('dialer_not_enabled')
   })
 })

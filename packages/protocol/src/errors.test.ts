@@ -21,8 +21,15 @@ describe('the SDK codes (plan §3 / §6A)', () => {
     [422, 'line_unavailable', 'line_unavailable'],
     [403, 'call_owned_elsewhere', 'call_owned_elsewhere'],
     [403, 'dialer_not_enabled', 'dialer_not_enabled'],
+    [404, 'call_not_found', 'call_not_found'],
   ] as const)('backend %i %s → %s', (status, code, want) => {
     expect(errorForApi({ status, code }, 'call')).toBe(want)
+  })
+
+  test('a 404 not_found is dialer_not_enabled here on every source: telling a call route apart is the caller\'s job (@ibubbl/dialer http.ts)', () => {
+    expect(errorForApi({ status: 404, code: 'not_found' }, 'call')).toBe('dialer_not_enabled')
+    expect(errorForApi({ status: 404, code: 'not_found' }, 'token')).toBe('dialer_not_enabled')
+    expect(errorForApi({ status: 404, code: null }, 'call')).toBe('dialer_not_enabled')
   })
 
   test('an unknown backend code still falls back by status', () => {

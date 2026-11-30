@@ -248,7 +248,7 @@ export class Dialer {
     return this.#engine.getSnapshot().liveCalls
   }
 
-  /** Ends a live call by id; CallOwnedElsewhereError when another tab or user owns it. */
+  /** Ends a live call by id; CallOwnedElsewhereError when another tab or user owns it, `call_not_found` when this session can no longer see the call (it is over). */
   async endLiveCall(callId: string): Promise<void> {
     if (typeof callId !== 'string' || !callId) throw new DialerError('invalid_state', 'endLiveCall() takes a call id.')
     try {

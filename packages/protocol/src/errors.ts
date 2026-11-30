@@ -75,6 +75,9 @@ export const DIALER_ERRORS = {
   suppression_unavailable: { retryable: true },
   /** A line id the session asked for does not exist on the account. */
   line_not_found: { retryable: false },
+  /** This dialer session can't see that call: unknown, another session's, too old, or not
+   *  recorded yet. The SDK's answer to a 404 not_found on a route that names one call. */
+  call_not_found: { retryable: false },
   /** Anything not mapped to a code above. */
   unknown_error: { retryable: false },
 } as const
@@ -112,7 +115,7 @@ const SAME_CODE: ReadonlySet<string> = new Set([
   'origin_not_allowed', 'session_ended', 'account_inactive', 'rate_limited', 'call_limit_reached',
   'number_suppressed', 'line_not_allowed', 'line_unusable', 'session_mismatch', 'idempotency_key_used',
   'idempotency_conflict', 'attempt_expired', 'token_call_limit', 'token_expired', 'suppression_unavailable', 'line_not_found', 'line_unavailable',
-  'call_owned_elsewhere', 'dialer_not_enabled',
+  'call_owned_elsewhere', 'dialer_not_enabled', 'call_not_found',
 ])
 
 /** A refusal from the backend's /embed/dialer/* routes (status + the

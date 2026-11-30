@@ -42,7 +42,7 @@ const CRM = 'http://127.0.0.1:8080'
 
 test('the error-code set is fixed: the 17 protocol-2 codes plus the SDK codes, each with a boolean retryable', () => {
   assert.deepStrictEqual(Object.keys(DIALER_ERRORS).sort(), [
-    'account_inactive', 'attempt_expired', 'audio_blocked', 'call_failed', 'call_limit_reached', 'call_owned_elsewhere',
+    'account_inactive', 'attempt_expired', 'audio_blocked', 'call_failed', 'call_limit_reached', 'call_not_found', 'call_owned_elsewhere',
     'connection_failed', 'dialer_not_enabled', 'idempotency_conflict', 'idempotency_key_used', 'invalid_number',
     'invalid_state', 'line_not_allowed', 'line_not_found', 'line_unavailable', 'line_unusable', 'link_expired',
     'link_invalid', 'link_used', 'microphone_unavailable', 'number_not_allowed', 'number_suppressed',
