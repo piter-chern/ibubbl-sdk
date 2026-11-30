@@ -331,11 +331,11 @@
         }
       }
     },
-    "twilio_voice_not_configured": {
+    "calling_unavailable": {
       "status": 500,
       "body": {
         "detail": {
-          "error": "twilio_voice_not_configured",
+          "error": "calling_unavailable",
           "message": "Calling is not configured."
         }
       }

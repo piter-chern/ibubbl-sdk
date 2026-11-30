@@ -207,8 +207,8 @@ export class TwilioCallHandle implements VoiceCallHandle {
 
   /** A Twilio error on this call (from the call itself, or call-scoped from the Device). */
   #onError(code: number | null): void {
-    // The raw Twilio code goes to debug logs only (through the redactor); everything else sees a protocol code.
-    this.#log?.debug('transport.event', { event: 'call-error', raw_code: code })
+    // The raw Twilio code never leaves the adapter: logs and events see the mapped protocol code.
+    this.#log?.debug('transport.event', { event: 'call-error', code: mapTwilioError(code) })
     // After a disconnect in this same task (getUserMedia failed): the error is the close's cause.
     if (this.#pendingDisconnect) {
       if (this.#pendingDisconnect.cause !== 'failed') this.#pendingDisconnect = { cause: 'failed', code: mapTwilioError(code) }

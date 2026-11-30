@@ -122,7 +122,7 @@ export class TwilioVoiceTransport implements VoiceTransport {
         handle.deviceError(typeof code === 'number' ? code : null)
         return
       }
-      this.#log.debug('transport.event', { event: 'device-error', raw_code: typeof code === 'number' ? code : null })
+      this.#log.debug('transport.event', { event: 'device-error', code: mapTwilioError(typeof code === 'number' ? code : null) })
       this.#emit({ type: 'deviceError', code: mapTwilioError(typeof code === 'number' ? code : null) })
     })
     on('incoming', (call) => {
