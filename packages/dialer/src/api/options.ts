@@ -31,7 +31,7 @@ export type DialerOptions = {
   readonly logLevel?: DialerLogLevel
   /** Where the session id is kept between page loads: 'session' (sessionStorage, default) or 'none'. */
   readonly storage?: 'session' | 'none'
-  /** A "leave page?" prompt while a call rings (default true): leaving sends the caller to voicemail for everyone. */
+  /** A "leave page?" prompt while a call rings (default true): a page that reloads or closes can no longer answer that call. */
   readonly protectRinging?: boolean
   /** A "leave page?" prompt during an answered call (default true). */
   readonly closeProtection?: boolean

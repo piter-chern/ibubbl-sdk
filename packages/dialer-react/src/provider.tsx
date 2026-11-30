@@ -34,10 +34,11 @@ export type DialerProviderProps = {
  * `useCall()`, and destroys it when the provider unmounts.
  *
  * Mount it **once, at your app's root, above the router**. Unmounting it
- * destroys the Dialer, and destroying a Dialer while a call rings ends that
- * ring for every rep and the dashboard: the caller goes to voicemail (the
- * Dialer warns `destroy_while_ringing`). A route change never fires the
- * browser's "leave page?" prompt, so only mounting at the root prevents this.
+ * destroys the Dialer, and destroying a Dialer while a call rings drops that
+ * call from this page: other tabs and the dashboard keep ringing, but this
+ * page can no longer answer it (the Dialer warns `destroy_while_ringing`).
+ * A route change never fires the browser's "leave page?" prompt, so only
+ * mounting at the root prevents this.
  *
  * The Dialer is created after the first render (in an effect), so
  * `useDialer().dialer` is null on that render and on the server.

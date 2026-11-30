@@ -10,8 +10,9 @@
 // - mute/unmute, microphone and speaker switching, and a clean hang-up.
 //
 // The Dialer is created ONCE, when the page loads, and lives as long as the
-// page. Destroying it while a call rings ends that ring for every rep and the
-// dashboard (the caller goes to voicemail), so never create one per view.
+// page. Destroying it while a call rings drops that call from this page (other
+// tabs and the dashboard keep ringing, but this page can no longer answer it),
+// so never create one per view.
 
 import { CallLimitReachedError, Dialer, DialerError } from '@ibubbl/dialer'
 

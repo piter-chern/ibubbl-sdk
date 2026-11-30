@@ -1,5 +1,11 @@
 # @ibubbl/dialer-server
 
+## 0.2.2
+
+### Patch Changes
+
+- Released with `@ibubbl/dialer` 0.2.2. No changes of its own; the README says the package is on npm and links to the guide.
+
 ## 0.2.1
 
 ### Patch Changes

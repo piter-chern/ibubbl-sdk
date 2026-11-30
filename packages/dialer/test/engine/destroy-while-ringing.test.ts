@@ -1,7 +1,8 @@
-// R7-1 (plan rev 8): destroy() while a call is in `incoming` ends the shared
-// ring for every rep and the dashboard. The SDK ignores the call locally,
-// warns (dialer warning + a log entry + ONE console.warn per page) and still
-// tears everything down, without blocking or delaying it.
+// R7-1 (plan rev 8): destroy() while a call is in `incoming` drops that call
+// from this page (other tabs and the dashboard keep ringing, lab F6). The SDK
+// ignores the call locally, warns (dialer warning + a log entry + ONE
+// console.warn per page) and still tears everything down, without blocking or
+// delaying it.
 // Its own file: the console warning is once per module instance.
 
 import { describe, expect, test, vi } from 'vitest'

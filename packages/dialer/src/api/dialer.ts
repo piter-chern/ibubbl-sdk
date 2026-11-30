@@ -57,8 +57,8 @@ export type DialerEvents = {
   /**
    * A dialer warning started; every name, its meaning and a suggested UI are in `DIALER_WARNINGS`:
    * `registration_lost`, `offline`, `audio_blocked`, `session_mismatch`, `input_device_lost`,
-   * `output_device_lost`, `destroy_while_ringing` (destroy() ended a ringing call's ring for
-   * everyone: create the Dialer once at the app root).
+   * `output_device_lost`, `destroy_while_ringing` (destroy() ran while a call rang; this page can no
+   * longer answer it).
    *
    * `audio_blocked` fires at `ready` and at each `incoming` while the browser won't play audio: the
    * ringtone is silent (calls still work, and answered audio still plays). It happens when `start()`
@@ -300,7 +300,7 @@ export class Dialer {
     }
   }
 
-  /** Ends every call, releases the token and the microphone, removes every listener. Calling it while a call rings ends that ring for every rep and the dashboard (warning `destroy_while_ringing`): create the Dialer once, at the app root. */
+  /** Ends every call, releases the token and the microphone, removes every listener. Calling it while a call rings drops that call from this page (warning `destroy_while_ringing`); other tabs and the dashboard keep ringing. Create the Dialer once, at the app root. */
   async destroy(): Promise<void> {
     await this.#engine.destroy()
     this.#calls.clear()

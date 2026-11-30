@@ -126,9 +126,9 @@ export type EngineDeps = {
 // ---------------------------------------------------------------------------
 
 /** The "leave page?" text while a call rings (protectRinging). */
-export const RINGING_PROMPT = 'A call is ringing. If you leave, the caller goes to voicemail.'
+export const RINGING_PROMPT = 'A call is ringing. If you leave, this page can no longer answer it.'
 /** The one-time console warning for destroy() during a ring (R7-1). */
-export const DESTROY_WHILE_RINGING_MESSAGE = 'destroy() during a ringing call ends the ring for every rep and the dashboard; create the Dialer once at the app root'
+export const DESTROY_WHILE_RINGING_MESSAGE = 'destroy() during a ringing call: this page can no longer answer it (other tabs and the dashboard keep ringing); create the Dialer once at the app root'
 
 /** How often other tabs' live calls are polled (this tab's own are listed at once). */
 export const LIVE_CALLS_POLL_MS = 30_000

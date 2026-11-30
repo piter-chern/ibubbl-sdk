@@ -30,9 +30,10 @@ createRoot(document.getElementById('root')!).render(
 ```
 
 **Why the root:** the provider destroys its Dialer when it unmounts, and destroying a
-Dialer while a call rings ends that ring for **every rep and the dashboard**: the caller
-goes to voicemail. The Dialer warns `destroy_while_ringing` (and writes one
-`console.warn`), but by then the ring is gone. A route change in a single-page app never
+Dialer while a call rings drops that call from this page: other tabs and the dashboard keep
+ringing, but this page can no longer answer it, and a rep with no other tab open misses the
+call. The Dialer warns `destroy_while_ringing` (and writes one `console.warn`), but by then
+this page has lost the call. A route change in a single-page app never
 fires the browser's "leave page?" prompt, so mounting the provider inside a page or a
 route is the one way to cause this. Put it above the router.
 
@@ -92,4 +93,4 @@ function CallPanel({ call }: { call: Call | null }) {
 - Commands (`start()`, `call()`, `accept()`, `hangup()`, `mute()`, `enableAudio()`) are on
   the `Dialer` and `Call` objects; see `@ibubbl/dialer`.
 
-Status: pre-release (0.x). Not published yet. The guide lives at docs.ibubbl.com.
+Status: pre-release (0.x), on npm. Read the guide: [Build your own dialer](https://docs.ibubbl.com/guides/build-your-own-dialer).

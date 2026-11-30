@@ -61,6 +61,23 @@ describe('tripwire: @twilio/voice-sdk', () => {
     expect(ctor).toContain('Device._getOrCreateAudioContext();')
   })
 
+  test('re-check 0.2.1: _sendPresence(true) re-sends the registration and restarts the 30 s timer; register() throws unless unregistered; ready → Registered', () => {
+    const deviceJs = sdk('esm/twilio/device.js')
+    expect(deviceJs).toContain('const REGISTRATION_INTERVAL = 30000;')
+    const send = deviceJs.slice(deviceJs.indexOf('    _sendPresence(presence) {'), deviceJs.indexOf('    _setState('))
+    expect(send, '_sendPresence moved').toContain('const stream = yield this._streamConnectedPromise;')
+    expect(send).toContain('stream.register({ audio: presence });')
+    expect(send).toContain('this._startRegistrationTimer();')
+    const timer = deviceJs.slice(deviceJs.indexOf('    _startRegistrationTimer() {'), deviceJs.indexOf('    _stopRegistrationTimer() {'))
+    expect(timer).toContain('this._sendPresence(true);')
+    expect(timer).toContain('REGISTRATION_INTERVAL')
+    const register = deviceJs.slice(deviceJs.indexOf('    register() {'), deviceJs.indexOf('    get state() {'))
+    expect(register).toContain('if (this.state !== Device.State.Unregistered) {')
+    expect(register).toContain('this._setState(Device.State.Registering);')
+    expect(register).toContain('yield this._sendPresence(true);')
+    expect(deviceJs).toMatch(/this\._onSignalingReady = \(\) => \{\s*this\._log\.info\('Stream is ready'\);\s*this\._setState\(Device\.State\.Registered\);/)
+  })
+
   test('review 4: a getUserMedia failure disconnects BEFORE emitting its error', () => {
     const callJs = sdk('esm/twilio/call.js')
     const at = callJs.indexOf('twilioError = new UserMediaErrors.AcquisitionFailedError();')

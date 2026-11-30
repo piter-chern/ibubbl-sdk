@@ -120,8 +120,8 @@ Twilio owns ICE/reconnection — don't add our own.
 
 ## Runtime rules
 
-- No reload recovery (a reload while ringing ends the ring server-side, lab
-  L2), so never save `connectToken`s.
+- No reload recovery (a reloaded page never gets a held ring back, lab F6
+  a2), so never save `connectToken`s.
 - `protectRinging` arms a `beforeunload` prompt only while a call is in
   `incoming`.
 - `audioPlayable` means AudioContext `running`; `audio_blocked` is a warning,

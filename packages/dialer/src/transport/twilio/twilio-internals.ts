@@ -44,3 +44,34 @@ export function releaseSilentlyClosedCall(call: SilentlyClosedCall): boolean {
     return false
   }
 }
+
+// "Send the registration again now" (live re-check on 0.2.1, call f9c1404b).
+//
+// While a call was live, the Device lost its registration and, back online,
+// sent it again (2.18.3 device.js register → Registering → _sendPresence(true)).
+// The server's 'ready' never came, so the Device sat in `registering` until its
+// own REGISTRATION_INTERVAL timer (30 s, device.js _startRegistrationTimer)
+// sent the presence again: the tab could not ring for those 30 s, though the
+// call had ended long before. register() throws InvalidStateError in that
+// state, and no public API re-sends the presence, so this calls the private
+// _sendPresence(true) once, guarded: it re-sends the same 'register' message
+// the timer would, and restarts that timer. Never throws; a rejection of its
+// promise is swallowed. The tripwire pins its shape (twilio-tripwire.test.ts).
+
+/** The private part of a Twilio Device this touches, optional. */
+export type PresenceDevice = {
+  readonly state?: string
+  _sendPresence?: (presence: boolean) => Promise<void> | void
+} | null | undefined
+
+/** Re-sends the registration of a Device stuck in `registering`. True when it did. */
+export function resendPresence(device: PresenceDevice): boolean {
+  try {
+    if (!device || device.state !== 'registering' || typeof device._sendPresence !== 'function') return false
+    const sent = device._sendPresence(true)
+    if (sent && typeof sent.catch === 'function') sent.catch(() => undefined)
+    return true
+  } catch {
+    return false
+  }
+}

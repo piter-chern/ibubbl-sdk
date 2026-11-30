@@ -14,6 +14,7 @@ import { closeReason } from '@ibubbl/dialer-protocol'
 import { createLog } from '../../log/logger.js'
 import type { LogEntry } from '../../log/logger.js'
 import { CALL_SIGNALING_HOLD_MS, CLOSE_PROTECTION_MESSAGE, createTwilioVoiceTransport, deviceOptions } from './twilio-transport.js'
+import { resendPresence } from './twilio-internals.js'
 
 // ---------------------------------------------------------------------------
 // Fake Twilio objects (the shape of @twilio/voice-sdk 2.18.3's Call / Device)
@@ -93,6 +94,12 @@ class FakeDevice extends EventEmitter {
     return Promise.resolve()
   }
   updateToken(t: string) { this.tokens.push(t) }
+  /** Private in 2.18.3 (tripwire): sends the registration message again and restarts its 30 s timer. */
+  presenceSent: boolean[] = []
+  _sendPresence(presence: boolean) {
+    this.presenceSent.push(presence)
+    return Promise.resolve()
+  }
   connect(o: { params: Record<string, string> }) {
     this.connected.push(o)
     return this.nextCall ?? Promise.resolve(new FakeTwilioCall())
@@ -149,7 +156,7 @@ function pipeline(handle: TwilioCallHandle, start: { state: CallModel }) {
 }
 
 describe('device', () => {
-  test('Device options are pinned: warn logs, 60 s token lead, close protection, precise codes, the 30 s hold, no edge', () => {
+  test('Device options are pinned: warn logs, 60 s token lead, close protection, precise codes, the 30 s hold (lab F6: keeps a ring alive across a reload), no edge', () => {
     const o = deviceOptions({ closeProtection: true, debugLog: false }, 'x')
     expect(o).toEqual({
       logLevel: 'warn', tokenRefreshMs: 60_000, closeProtection: CLOSE_PROTECTION_MESSAGE, appName: 'ibubbl-sdk', appVersion: 'x',
@@ -357,14 +364,17 @@ describe('review fixes (adapter)', () => {
     expect(device.registerCalls).toBe(1)
     device.state = 'registering'
     await expect(t.register('jwt2', { closeProtection: true, debugLog: false })).resolves.toBeUndefined()
+    // Registering: never register() (it would throw); the presence is sent again instead.
+    expect(device.presenceSent).toEqual([true])
     device.state = 'registered'
     await t.register('jwt3', { closeProtection: true, debugLog: false })
     device.state = 'unregistered'
     await t.register('jwt4', { closeProtection: true, debugLog: false })
     expect(device.registerCalls).toBe(2)
+    expect(device.presenceSent).toEqual([true])
   })
 
-  test('F5: register() on a Device that is still registered updates its token and re-affirms; registering says nothing yet', async () => {
+  test('F5: register() on a Device that is still registered updates its token and re-affirms; registering re-sends the presence and says nothing yet', async () => {
     const { t, device, events } = await transport()
     events.length = 0
     await t.register('jwt2', { closeProtection: true, debugLog: false })
@@ -378,7 +388,31 @@ describe('review fixes (adapter)', () => {
     await t.register('jwt3', { closeProtection: true, debugLog: false })
     await tick()
     expect(events).toEqual([])
+    expect(device.presenceSent).toEqual([true])
+    expect(device.tokens.at(-1)).toBe('jwt3')
+    // Its answer is the usual 'registered'.
+    device.state = 'registered'
+    device.emit('registered')
+    expect(events.map((e) => e.type)).toEqual(['registered'])
     t.destroy()
+  })
+
+  test('re-check 0.2.1: resendPresence re-sends only for a registering Device, and never throws', async () => {
+    const sent: boolean[] = []
+    const ok = { state: 'registering', _sendPresence: (p: boolean) => { sent.push(p); return Promise.resolve() } }
+    expect(resendPresence(ok)).toBe(true)
+    expect(sent).toEqual([true])
+    expect(resendPresence({ ...ok, state: 'registered' })).toBe(false)
+    expect(resendPresence({ ...ok, state: 'unregistered' })).toBe(false)
+    expect(resendPresence(null)).toBe(false)
+    expect(resendPresence(undefined)).toBe(false)
+    expect(resendPresence({ state: 'registering' })).toBe(false)
+    expect(resendPresence({ state: 'registering', _sendPresence: () => { throw new Error('gone') } })).toBe(false)
+    expect(resendPresence({ state: 'registering', _sendPresence: () => undefined })).toBe(true)
+    // A rejected send is swallowed (no unhandled rejection).
+    expect(resendPresence({ state: 'registering', _sendPresence: () => Promise.reject(new Error('no stream')) })).toBe(true)
+    await tick()
+    expect(sent).toEqual([true])
   })
 
   test('follow-up 1: unregister() leaves the shared ring only when registered, and never throws', async () => {
