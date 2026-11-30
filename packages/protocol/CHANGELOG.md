@@ -1,5 +1,11 @@
 # @ibubbl/dialer-protocol
 
+## 0.2.1
+
+### Patch Changes
+
+- Docs only: `call_owned_elsewhere` is for another tab or app of the same user (`external_user_id`); the `at_once` counters count answered incoming calls as well as outbound calls; the `busy` close reason can also mean the call was refused as busy before it rang. Released with `@ibubbl/dialer` 0.2.1.
+
 ## 0.2.0
 
 ### Minor Changes
