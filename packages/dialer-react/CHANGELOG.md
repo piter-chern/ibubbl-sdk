@@ -1,5 +1,12 @@
 # @ibubbl/dialer-react
 
+## 0.2.2
+
+### Patch Changes
+
+- Released with `@ibubbl/dialer` 0.2.2, which it now needs (peer `^0.2.2`): upgrade both together. No API changes of its own.
+- Docs: unmounting `<DialerProvider>` while a call rings drops that call from this page only; other tabs and the dashboard keep ringing (the `<DialerProvider>` docs and README used to say it ended the ring for everyone and sent the caller to voicemail). The README says the package is on npm and links to the guide.
+
 ## 0.2.1
 
 ### Patch Changes

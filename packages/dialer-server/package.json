@@ -1,6 +1,6 @@
 {
   "name": "@ibubbl/dialer-server",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Server-only helpers for the iBubbl dialer: token minting and the event feed. Uses your API key; never runs in a browser.",
   "license": "MIT",
   "private": false,
@@ -55,7 +55,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@ibubbl/dialer-protocol": "0.2.1"
+    "@ibubbl/dialer-protocol": "0.2.2"
   },
   "browser": "./dist/browser-stub.js"
 }
