@@ -268,6 +268,63 @@ describe('F7 follow-up: back online without a registration registers at once', (
   })
 })
 
+describe('the last call ends while the dialer is online but unregistered: register at once', () => {
+  test('offline during a call → registration_lost → online (its register never completes) → call ends → register now → ready', async () => {
+    const h = make()
+    await startReady(h)
+    const call = await h.dialer.call('+13475550100')
+    const fc = h.transport.lastCall()
+    fc.emit({ type: 'accepted' })
+    await h.scheduler.advance(0)
+    const seen: string[] = []
+    h.dialer.on('warning', (w) => seen.push(`+${w}`))
+    h.dialer.on('warningCleared', (w) => seen.push(`-${w}`))
+    h.dialer.on('ready', () => seen.push('ready'))
+
+    // Offline mid-call: the device drops, its one automatic re-register fails, registration_lost.
+    h.lifecycle.fire('offline')
+    h.transport.emit({ type: 'unregistered' })
+    h.transport.failRegister = true
+    await h.scheduler.advance(15_000)
+    expect(seen).toEqual(['+offline', '+registration_lost'])
+
+    // Back online during the call: the register goes out but the device never confirms it.
+    h.transport.autoRegister = false
+    const registers = h.transport.registerCalls
+    h.lifecycle.fire('online')
+    await h.scheduler.advance(0)
+    expect(h.transport.registerCalls).toBe(registers + 1)
+    expect(h.dialer.status).toBe('degraded')
+    expect(seen).toEqual(['+offline', '+registration_lost', '-offline'])
+
+    // The call ends: register again at once (same device, no destroy), back to ready.
+    h.transport.autoRegister = true
+    const destroys = h.transport.destroyCalls
+    call.hangup()
+    await h.scheduler.advance(0)
+    expect(h.transport.registerCalls).toBe(registers + 2)
+    expect(h.transport.destroyCalls).toBe(destroys)
+    expect(h.dialer.status).toBe('ready')
+    expect(seen).toEqual(['+offline', '+registration_lost', '-offline', '-registration_lost'])
+    // Nothing else is pending: no further register later.
+    await h.scheduler.advance(15_000)
+    expect(h.transport.registerCalls).toBe(registers + 2)
+  })
+
+  test('a call ending while still registered registers nothing', async () => {
+    const h = make()
+    await startReady(h)
+    const call = await h.dialer.call('+13475550100')
+    h.transport.lastCall().emit({ type: 'accepted' })
+    await h.scheduler.advance(0)
+    const registers = h.transport.registerCalls
+    call.hangup()
+    await h.scheduler.advance(15_000)
+    expect(h.transport.registerCalls).toBe(registers)
+    expect(h.dialer.status).toBe('ready')
+  })
+})
+
 describe('F7: a network blip during a call', () => {
   async function answered(h: Harness) {
     await startReady(h)

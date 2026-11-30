@@ -337,3 +337,29 @@ describe('live test F7: back online without a registration registers at once', (
     expect(kinds(transitionDialer(modelIn('degraded', { registered: false, online: true }), { type: 'online' }).effects)).toEqual(['token.refresh'])
   })
 })
+
+describe('the last call ends while online but unregistered: register at once', () => {
+  test('degraded + registration_lost, online, unregistered → callsEnded registers now; its registered clears the warning → ready', () => {
+    const m = modelIn('degraded', { registered: false, online: true, reregisterUsed: true, reregisterPending: true, warnings: [REGISTRATION_LOST] })
+    const r = transitionDialer(m, { type: 'callsEnded' })
+    expect(r.outcome).toBe('applied')
+    expect(r.state).toMatchObject({ status: 'degraded', reregisterPending: false, registered: false })
+    expect(kinds(r.effects)).toEqual(['timer.cancel', 'transport.register'])
+    const back = transitionDialer(r.state, { type: 'registered' })
+    expect(back.state).toMatchObject({ status: 'ready', registered: true, warnings: [] })
+    expect(back.effects).toContainEqual({ kind: 'emit', target: 'dialer', event: { name: 'warningCleared', warning: REGISTRATION_LOST } })
+  })
+
+  test('offline, still registered, or a lapse recovery running: callsEnded registers nothing', () => {
+    const base = { registered: false, online: true, warnings: [REGISTRATION_LOST] }
+    for (const patch of [{ online: false }, { registered: true }, { lapseRecovering: true }]) {
+      const m = modelIn('degraded', { ...base, ...patch })
+      const r = transitionDialer(m, { type: 'callsEnded' })
+      expect(r.outcome, JSON.stringify(patch)).toBe('ignored')
+      expect(r.state).toBe(m)
+    }
+    // Ready/refreshing are registered: nothing to do there.
+    expect(transitionDialer(modelIn('ready'), { type: 'callsEnded' }).outcome).toBe('ignored')
+    expect(transitionDialer(modelIn('refreshing'), { type: 'callsEnded' }).outcome).toBe('ignored')
+  })
+})

@@ -6,7 +6,10 @@
 // No re-register loop: after `unregistered` the device re-registers at most
 // once (after ~5 s + jitter); dropped again, it stays degraded, warns
 // `registration_lost` and waits for reconnect() — so two tabs can't swap a
-// registration slot back and forth.
+// registration slot back and forth. Two exceptions register at once: coming
+// back online without a registration (F7), and the last call ending while
+// online and still unregistered (a register sent during the call that never
+// completed).
 //
 // A registration that lapsed with its voice token while the tab's timers were
 // frozen (Safari background tabs, live test F5) is not that case: on wake the
@@ -169,6 +172,13 @@ const H = {
       : { state: m, effects: [emit({ name: 'tokenRefreshFailed', error: e.error, retryInMs: e.retryInMs })] },
   callsEnded: (m: DialerModel): Step | null =>
     m.destroyDeferred ? { state: { ...m, destroyDeferred: false, registered: false }, effects: [{ kind: 'transport.destroy' }] } : null,
+  /** The last live call ended while online but still unregistered (a register sent during the call never
+   *  completed, e.g. after going offline mid-call): register now on the same device (no destroy, as F5),
+   *  instead of waiting for reconnect(). A lapse recovery registers with its fresh token instead. */
+  callsEndedDegraded: (m: DialerModel): Step | null =>
+    m.online && !m.registered && !m.lapseRecovering
+      ? { state: { ...m, reregisterPending: false }, effects: [{ kind: 'timer.cancel', scope: 'dialer', name: 'reregister' }, { kind: 'transport.register' }] }
+      : null,
   registrationStable: (m: DialerModel): Step | null =>
     m.registered && m.reregisterUsed ? { state: { ...m, reregisterUsed: false }, effects: [] } : null,
   startFailed: (m: DialerModel, e: EventOf<'startFailed'>): Step => ({
@@ -300,6 +310,7 @@ export const DIALER_TABLE: DialerTable = {
     online: H.onlineDegraded,
     offline: H.offlineDegraded,
     reregisterDue: H.reregister,
+    callsEnded: H.callsEndedDegraded,
   },
   stopped: { ...BASE, start: H.start, reconnect: X, online: H.onlineIdle, offline: H.offlineIdle, callsEnded: H.callsEnded },
   destroyed: { ...BASE, start: X, reconnect: X, destroy: I },
