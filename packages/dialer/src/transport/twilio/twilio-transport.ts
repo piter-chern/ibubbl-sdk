@@ -129,7 +129,15 @@ export class TwilioVoiceTransport implements VoiceTransport {
       this.#device.updateToken(token)
     }
     // register() throws InvalidStateError unless the Device is unregistered (device.js register).
-    if (this.#device.state === 'unregistered') await this.#device.register()
+    if (this.#device.state === 'unregistered') {
+      await this.#device.register()
+      return
+    }
+    // Already registered by the Device's own account (e.g. a tab woken after its token lapsed, live test F5):
+    // the new token went out with updateToken() ('listen'), and the Device re-sends its presence on its own
+    // timer, so say so; without it the dialer would wait for a 'registered' the Device never emits again.
+    // (Never destroy-and-recreate here: that drops a ring arriving now and the chosen devices.)
+    if (this.#device.state === 'registered') queueMicrotask(() => this.#emit({ type: 'registered' }))
   }
 
   unregister(): void {

@@ -7,6 +7,13 @@
 // once (after ~5 s + jitter); dropped again, it stays degraded, warns
 // `registration_lost` and waits for reconnect() — so two tabs can't swap a
 // registration slot back and forth.
+//
+// A registration that lapsed with its voice token while the tab's timers were
+// frozen (Safari background tabs, live test F5) is not that case: on wake the
+// dialer warns `registration_lost`, goes degraded, refreshes at once and
+// registers again with the fresh token — without using the one re-register,
+// and never by destroying the device (a ring arriving at that instant, the
+// chosen microphone and speaker, the audio watchers all stay).
 
 import { REREGISTER_DELAY_MS } from '@ibubbl/dialer-protocol'
 import type { DialerErrorInfo } from '@ibubbl/dialer-protocol'
@@ -28,6 +35,8 @@ export type DialerModel = {
   readonly reregisterPending: boolean
   /** The device must be destroyed, but a call is live: it waits for the call's end (a call is never cut by a stop). */
   readonly destroyDeferred: boolean
+  /** The registration lapsed with the voice token (F5): register with the next fresh token, until `registered`. */
+  readonly lapseRecovering: boolean
   /** Warnings raised and not yet cleared. */
   readonly warnings: readonly string[]
   readonly online: boolean
@@ -58,6 +67,8 @@ export type DialerEvent =
   | { readonly type: 'online' }
   | { readonly type: 'offline' }
   | { readonly type: 'wallClockCheck' }
+  /** The tab woke (or a refresh ran) after the voice token expired by the wall clock; callLive: a call is live or ringing. */
+  | { readonly type: 'registrationLapsed'; readonly callLive: boolean }
   | { readonly type: 'pagehide' }
   | { readonly type: 'pageshowPersisted' }
   // timer
@@ -77,7 +88,7 @@ export const DIALER_EVENT_TYPES: readonly DialerEventType[] = [
   'credentialsReady', 'refreshStarted', 'refreshFailed',
   'registered', 'unregistered', 'registrationFailed', 'tokenRejected', 'tokenWillExpire',
   'startFailed',
-  'online', 'offline', 'wallClockCheck', 'pagehide', 'pageshowPersisted',
+  'online', 'offline', 'wallClockCheck', 'registrationLapsed', 'pagehide', 'pageshowPersisted',
   'reregisterDue', 'registrationStable', 'callsEnded',
 ]
 
@@ -109,7 +120,7 @@ export const OFFLINE = 'offline'
 
 /** The dialer before start(). */
 export const INITIAL_DIALER: DialerModel = Object.freeze({
-  status: 'idle', hasCredentials: false, registered: false, reregisterUsed: false, reregisterPending: false, destroyDeferred: false, warnings: [], online: true, error: null,
+  status: 'idle', hasCredentials: false, registered: false, reregisterUsed: false, reregisterPending: false, destroyDeferred: false, lapseRecovering: false, warnings: [], online: true, error: null,
 })
 
 const emit = (event: DialerPublicEvent): Effect => ({ kind: 'emit', target: 'dialer', event })
@@ -141,8 +152,9 @@ const H = {
     ],
   }),
   credentialsReady: (m: DialerModel): Step =>
-    m.hasCredentials
+    m.hasCredentials && !m.lapseRecovering
       ? { state: m, effects: [{ kind: 'transport.updateToken' }] }
+      // First credentials, or a lapsed registration: register with them (the device updates its token first).
       : { state: { ...m, hasCredentials: true }, effects: [{ kind: 'transport.register' }] },
   credentialsReadyRefreshing: (m: DialerModel): Step => ({ state: { ...m, status: 'ready' }, effects: [{ kind: 'transport.updateToken' }] }),
   refreshStarted: (m: DialerModel): Step => ({ state: { ...m, status: 'refreshing' }, effects: [] }),
@@ -166,13 +178,15 @@ const H = {
   registeredDegraded: (m: DialerModel): Step => {
     // Re-registered: once it has held a while, the one automatic re-register is available again.
     const stable: Effect[] = m.reregisterUsed ? [{ kind: 'timer.start', scope: 'dialer', name: 'registrationStable', ms: REGISTRATION_STABLE_MS, jitter: false }] : []
-    return m.online ? clearing(m, { status: 'ready', registered: true }, stable) : { state: { ...m, registered: true }, effects: stable }
+    return m.online
+      ? clearing(m, { status: 'ready', registered: true, lapseRecovering: false }, stable)
+      : { state: { ...m, registered: true, lapseRecovering: false }, effects: stable }
   },
   registrationLost: (m: DialerModel): Step =>
     m.reregisterUsed
-      ? withWarning(m, REGISTRATION_LOST, { status: 'degraded', registered: false }, [{ kind: 'timer.cancel', scope: 'dialer', name: 'registrationStable' }])
+      ? withWarning(m, REGISTRATION_LOST, { status: 'degraded', registered: false, lapseRecovering: false }, [{ kind: 'timer.cancel', scope: 'dialer', name: 'registrationStable' }])
       : {
-          state: { ...m, status: 'degraded', registered: false, reregisterUsed: true, reregisterPending: true },
+          state: { ...m, status: 'degraded', registered: false, lapseRecovering: false, reregisterUsed: true, reregisterPending: true },
           effects: [{ kind: 'timer.start', scope: 'dialer', name: 'reregister', ms: REREGISTER_DELAY_MS, jitter: true }],
         },
   reregister: (m: DialerModel): Step | null =>
@@ -184,6 +198,18 @@ const H = {
   tokenRejected: (m: DialerModel): Step => ({ state: m, effects: [refresh('rejected')] }),
   tokenWillExpire: (m: DialerModel): Step => ({ state: m, effects: [refresh('expiring')] }),
   wallClockCheck: (m: DialerModel): Step => ({ state: m, effects: [refresh('wall_clock')] }),
+  registrationLapsed: (m: DialerModel, e: EventOf<'registrationLapsed'>): Step | null => {
+    // A live or ringing call: never touch the registration under it; a fresh token is all it needs.
+    if (e.callLive) return { state: m, effects: [refresh('lapsed')] }
+    // visible + resume + pageshow of one wake: the first one recovers.
+    if (m.lapseRecovering) return null
+    return withWarning(m, REGISTRATION_LOST, { status: 'degraded', registered: false, lapseRecovering: true, reregisterPending: false }, [
+      { kind: 'timer.cancel', scope: 'dialer', name: 'reregister' }, refresh('lapsed'),
+    ])
+  },
+  /** Lost while a lapse recovery runs: the token is fresh again (the engine checked), so register now. */
+  unregisteredDegraded: (m: DialerModel): Step =>
+    m.lapseRecovering ? { state: m, effects: [{ kind: 'transport.register' }] } : H.registrationLost(m),
   onlineIdle: (m: DialerModel): Step | null => (m.online ? null : { state: { ...m, online: true }, effects: [] }),
   offlineIdle: (m: DialerModel): Step | null => (m.online ? { state: { ...m, online: false }, effects: [] } : null),
   onlineStarting: (m: DialerModel): Step => ({ state: { ...m, online: true }, effects: [refresh('online')] }),
@@ -193,9 +219,13 @@ const H = {
     const back = m.registered
     const warnings = m.warnings.filter((w) => w !== OFFLINE)
     const cleared = m.warnings.includes(OFFLINE) ? [emit({ name: 'warningCleared', warning: OFFLINE })] : []
+    // Back from offline without a registration: register now rather than wait for the re-register timer
+    // (Chrome stayed degraded ~20 s after the network returned, live test F7). A lapse recovery registers
+    // with its fresh token instead.
+    const registerNow = !m.online && !m.registered && !m.lapseRecovering
     return {
-      state: { ...m, online: true, warnings, status: back && warnings.length === 0 ? 'ready' : 'degraded' },
-      effects: [refresh('online'), ...cleared],
+      state: { ...m, online: true, warnings, status: back && warnings.length === 0 ? 'ready' : 'degraded', ...(registerNow ? { reregisterPending: false } : {}) },
+      effects: [refresh('online'), ...cleared, ...(registerNow ? [{ kind: 'timer.cancel', scope: 'dialer', name: 'reregister' } as const, { kind: 'transport.register' } as const] : [])],
     }
   },
   offlineDegraded: (m: DialerModel): Step | null => (m.online ? withWarning(m, OFFLINE, { online: false }) : null),
@@ -214,7 +244,7 @@ const BASE = {
   credentialsReady: I, refreshStarted: I, refreshFailed: I,
   registered: I, unregistered: I, registrationFailed: I, tokenRejected: I, tokenWillExpire: I,
   startFailed: I,
-  online: I, offline: I, wallClockCheck: I, pagehide: I, pageshowPersisted: I,
+  online: I, offline: I, wallClockCheck: I, registrationLapsed: I, pagehide: I, pageshowPersisted: I,
   reregisterDue: I, registrationStable: I, callsEnded: I,
 } as const satisfies { readonly [T in DialerEventType]: Cell<T> }
 
@@ -243,6 +273,7 @@ export const DIALER_TABLE: DialerTable = {
   },
   ready: {
     ...RUNNING,
+    registrationLapsed: H.registrationLapsed,
     refreshStarted: H.refreshStarted,
     unregistered: H.registrationLost,
     registrationFailed: H.registrationLost,
@@ -251,6 +282,7 @@ export const DIALER_TABLE: DialerTable = {
   },
   refreshing: {
     ...RUNNING,
+    registrationLapsed: H.registrationLapsed,
     credentialsReady: H.credentialsReadyRefreshing,
     unregistered: H.registrationLost,
     registrationFailed: H.registrationLost,
@@ -260,8 +292,9 @@ export const DIALER_TABLE: DialerTable = {
   degraded: {
     ...RUNNING,
     reconnect: H.reconnect,
+    registrationLapsed: H.registrationLapsed,
     registered: H.registeredDegraded,
-    unregistered: H.registrationLost,
+    unregistered: H.unregisteredDegraded,
     registrationFailed: H.registrationLost,
     online: H.onlineDegraded,
     offline: H.offlineDegraded,

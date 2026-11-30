@@ -32,7 +32,7 @@ export type DialerPublicEvent =
   | { readonly name: 'destroyed' }
 
 /** Why the dialer asks for a token. */
-export type TokenRefreshReason = TokenRequestReason | 'rejected' | 'expiring' | 'online' | 'wall_clock'
+export type TokenRefreshReason = TokenRequestReason | 'rejected' | 'expiring' | 'online' | 'wall_clock' | 'lapsed'
 
 /** Every effect. */
 export type Effect =

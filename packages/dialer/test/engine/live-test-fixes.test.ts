@@ -5,6 +5,7 @@ import type { Call, DialerError } from '../../src/index.js'
 import { CallLimitReachedError } from '../../src/index.js'
 import { LIVE_CALLS_POLL_MS } from '../../src/engine/engine.js'
 import fixture from '../fixtures/backend-pr1.json'
+import { fakeJwt } from '../fakes/fake-backend.js'
 import { createHarness, startReady } from '../fakes/harness.js'
 import type { Harness } from '../fakes/harness.js'
 
@@ -144,5 +145,125 @@ describe('F1 (backend d519ce9): endLiveCall() on this session\'s own outbound ca
     const err = await h.dialer.endLiveCall('call_elsewhere').then(() => null, (e: unknown) => e as DialerError)
     expect(err?.name).toBe('CallOwnedElsewhereError')
     expect(err?.message).toBe(fixture.errors.call_owned_elsewhere.body.detail.message)
+  })
+})
+
+/** A tab whose timers were frozen (Safari background tab): the wall clock moves, no timer runs. */
+const freeze = (h: Harness, ms: number) => { h.scheduler.now += ms }
+const VOICE_TTL_MS = 600_000
+
+function watchWarnings(h: Harness) {
+  const seen: string[] = []
+  h.dialer.on('warning', (w) => seen.push(`+${w}`))
+  h.dialer.on('warningCleared', (w) => seen.push(`-${w}`))
+  return seen
+}
+
+describe('F5: a tab woken after its voice token lapsed re-registers instead of claiming ready', () => {
+  test('visible + resume + pageshow of one wake: registration_lost, degraded, one fresh token, one register on the same device, then ready', async () => {
+    const h = make()
+    await startReady(h)
+    const warnings = watchWarnings(h)
+    const registers = h.transport.registerCalls
+    const voiceTokens = h.backend.voiceTokens
+    freeze(h, VOICE_TTL_MS + 60_000)
+    h.lifecycle.fire('visible')
+    h.lifecycle.fire('resume')
+    h.lifecycle.fire('pageshow')
+    expect(h.dialer.status).toBe('degraded')
+    expect(h.dialer.isReady).toBe(false)
+    expect(warnings).toEqual(['+registration_lost'])
+    await h.scheduler.advance(0)
+    expect(h.backend.voiceTokens).toBe(voiceTokens + 1)
+    expect(h.transport.registerCalls).toBe(registers + 1)
+    // Registered with the fresh voice token, not the lapsed one.
+    expect(h.transport.tokens.at(-1)).toBe(fakeJwt(h.backend.voiceTokens))
+    expect(h.transport.destroyCalls).toBe(0)
+    expect(h.dialer.status).toBe('ready')
+    expect(warnings).toEqual(['+registration_lost', '-registration_lost'])
+  })
+
+  test('the token is still valid: no warning, no re-register (today\'s wall-clock refresh only)', async () => {
+    const h = make()
+    await startReady(h)
+    const warnings = watchWarnings(h)
+    const registers = h.transport.registerCalls
+    freeze(h, 2 * 60_000)
+    h.lifecycle.fire('visible')
+    await h.scheduler.advance(0)
+    expect(h.dialer.status).toBe('ready')
+    expect(warnings).toEqual([])
+    expect(h.transport.registerCalls).toBe(registers)
+  })
+
+  test('woken with no visibility event: the late token timer notices the lapse', async () => {
+    const h = make()
+    await startReady(h)
+    const warnings = watchWarnings(h)
+    const registers = h.transport.registerCalls
+    freeze(h, VOICE_TTL_MS + 60_000)
+    await h.scheduler.advance(0)
+    expect(warnings).toEqual(['+registration_lost', '-registration_lost'])
+    expect(h.transport.registerCalls).toBe(registers + 1)
+    expect(h.dialer.status).toBe('ready')
+  })
+
+  test('an answered call live: the call and the registration under it are left alone, the token is refreshed', async () => {
+    const h = make()
+    await startReady(h)
+    const call = await h.dialer.call('+13475550100')
+    h.transport.lastCall().emit({ type: 'accepted' })
+    await h.scheduler.advance(0)
+    const warnings = watchWarnings(h)
+    const registers = h.transport.registerCalls
+    const tokens = h.transport.tokens.length
+    freeze(h, VOICE_TTL_MS + 60_000)
+    h.lifecycle.fire('visible')
+    await h.scheduler.advance(0)
+    expect(call.state).toBe('open')
+    expect(warnings).toEqual([])
+    expect(h.transport.registerCalls).toBe(registers)
+    expect(h.transport.tokens.length).toBeGreaterThan(tokens)
+  })
+
+  test('the device drops its registration because the token lapsed: recovered without using the one automatic re-register', async () => {
+    const h = make()
+    await startReady(h)
+    const warnings = watchWarnings(h)
+    freeze(h, VOICE_TTL_MS + 60_000)
+    h.transport.emit({ type: 'unregistered' })
+    expect(warnings).toEqual(['+registration_lost'])
+    await h.scheduler.advance(0)
+    expect(h.dialer.status).toBe('ready')
+    // A later real loss still gets its automatic re-register (it wasn't used by the lapse).
+    const registers = h.transport.registerCalls
+    h.transport.emit({ type: 'unregistered' })
+    await h.scheduler.advance(15_000)
+    expect(h.transport.registerCalls).toBe(registers + 1)
+    expect(h.dialer.status).toBe('ready')
+  })
+
+  test('the page shown at load (not from bfcache) before start() does nothing', async () => {
+    const h = make()
+    h.lifecycle.fire('pageshow')
+    expect(h.dialer.getSnapshot().ignoredEvents).toBe(0)
+  })
+})
+
+describe('F7 follow-up: back online without a registration registers at once', () => {
+  test('offline, the device lost its registration, online → register now (not after the re-register timer)', async () => {
+    const h = make()
+    await startReady(h)
+    h.lifecycle.fire('offline')
+    h.transport.emit({ type: 'unregistered' })
+    expect(h.dialer.status).toBe('degraded')
+    const registers = h.transport.registerCalls
+    h.lifecycle.fire('online')
+    await h.scheduler.advance(0)
+    expect(h.transport.registerCalls).toBe(registers + 1)
+    expect(h.dialer.status).toBe('ready')
+    // The re-register timer was dropped: no second register.
+    await h.scheduler.advance(15_000)
+    expect(h.transport.registerCalls).toBe(registers + 1)
   })
 })

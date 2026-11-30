@@ -166,7 +166,8 @@ describe('device', () => {
     await t.register('jwt2', { closeProtection: true, debugLog: false })
     t.updateToken('jwt3')
     expect(device.tokens).toEqual(['jwt1', 'jwt2', 'jwt3'])
-    expect(events.map((e) => e.type)).toEqual(['deviceCreated', 'registered'])
+    // The second register() found the Device registered: it re-affirms (live test F5), it doesn't re-create.
+    expect(events.map((e) => e.type)).toEqual(['deviceCreated', 'registered', 'registered'])
     t.destroy()
     expect(device.destroyed).toBe(true)
     t.updateToken('after')
@@ -361,6 +362,23 @@ describe('review fixes (adapter)', () => {
     device.state = 'unregistered'
     await t.register('jwt4', { closeProtection: true, debugLog: false })
     expect(device.registerCalls).toBe(2)
+  })
+
+  test('F5: register() on a Device that is still registered updates its token and re-affirms; registering says nothing yet', async () => {
+    const { t, device, events } = await transport()
+    events.length = 0
+    await t.register('jwt2', { closeProtection: true, debugLog: false })
+    await tick()
+    expect(events.map((e) => e.type)).toEqual(['registered'])
+    expect(device.tokens.at(-1)).toBe('jwt2')
+    expect(device.registerCalls).toBe(1)
+    expect(FakeDevice.instances.filter((d) => !d.destroyed)).toHaveLength(1)
+    device.state = 'registering'
+    events.length = 0
+    await t.register('jwt3', { closeProtection: true, debugLog: false })
+    await tick()
+    expect(events).toEqual([])
+    t.destroy()
   })
 
   test('follow-up 1: unregister() leaves the shared ring only when registered, and never throws', async () => {

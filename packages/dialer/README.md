@@ -30,4 +30,14 @@ button.onclick = async () => {
 }
 ```
 
+Good to know:
+
+- **Safari pauses background tabs.** A dialer tab that Safari has put in the background doesn't ring
+  until it's brought forward. When it wakes after its voice token expired, the dialer warns
+  `registration_lost`, goes `degraded`, registers again by itself and clears the warning. Keep the
+  dialer's tab visible in Safari if reps must not miss calls.
+- **`busy`** means the call was refused with a busy signal: the callee was busy, or the call was
+  refused as busy before it rang (for example by a concurrent-call cap). The SDK can't tell these
+  apart; iBubbl's call record may then say `failed`.
+
 Status: pre-release (0.x). Not published yet. The guide lives at docs.ibubbl.com.

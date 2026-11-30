@@ -269,9 +269,17 @@ export function createEngineCore(deps: EngineDeps): Engine {
   registry.add(DIALER_SCOPE, 'listener', lifecycle.onPageHide(() => pageHide()))
   registry.add(DIALER_SCOPE, 'listener', lifecycle.onPageShow((e) => {
     if (e.persisted) dispatchDialer({ type: 'pageshowPersisted' })
+    else if (dialer.status !== 'idle') wakeCheck()
   }))
-  registry.add(DIALER_SCOPE, 'listener', lifecycle.onVisible(() => dispatchDialer({ type: 'wallClockCheck' })))
-  registry.add(DIALER_SCOPE, 'listener', lifecycle.onResume(() => dispatchDialer({ type: 'wallClockCheck' })))
+  registry.add(DIALER_SCOPE, 'listener', lifecycle.onVisible(() => wakeCheck()))
+  registry.add(DIALER_SCOPE, 'listener', lifecycle.onResume(() => wakeCheck()))
+
+  /** A tab that wakes (visible, resume, pageshow): if its timers were frozen past the voice token's
+   *  expiry, its registration lapsed with it — say so and register again (live test F5: Safari
+   *  background tabs missed rings while reporting ready). Otherwise refresh when one is due. */
+  function wakeCheck() {
+    dispatchDialer(tokens.voiceLapsed() ? { type: 'registrationLapsed', callLive: hasLiveCall() } : { type: 'wallClockCheck' })
+  }
   registry.add(DIALER_SCOPE, 'listener', lifecycle.onOnline(() => {
     for (const p of callsApi.pendingEnds()) p.runNow()
     dispatchDialer({ type: 'online' })
@@ -504,6 +512,9 @@ export function createEngineCore(deps: EngineDeps): Engine {
       case 'allowance':
         setAllowance(e.allowance)
         return
+      case 'lapsed':
+        dispatchDialer({ type: 'registrationLapsed', callLive: hasLiveCall() })
+        return
     }
   }
   let lastFailure: BackendError | null = null
@@ -529,7 +540,9 @@ export function createEngineCore(deps: EngineDeps): Engine {
         dispatchDialer({ type: 'registered' })
         return
       case 'unregistered':
-        dispatchDialer({ type: 'unregistered' })
+        // Dropped because the voice token lapsed (a frozen tab): a lapse recovery, not a lost slot, so it
+        // doesn't use the one re-register. With a call live, the plain path keeps its re-register.
+        dispatchDialer(tokens.voiceLapsed() && !hasLiveCall() ? { type: 'registrationLapsed', callLive: false } : { type: 'unregistered' })
         return
       case 'tokenWillExpire':
         dispatchDialer({ type: 'tokenWillExpire' })
@@ -764,7 +777,7 @@ export function createEngineCore(deps: EngineDeps): Engine {
         })()
         return
       }
-      const map: Record<string, RefreshReason> = { rejected: 'rejected', expiring: 'expiring', online: 'online', wall_clock: 'wall_clock', reconnect: 'reconnect', restart: 'restart' }
+      const map: Record<string, RefreshReason> = { rejected: 'rejected', expiring: 'expiring', online: 'online', wall_clock: 'wall_clock', reconnect: 'reconnect', restart: 'restart', lapsed: 'lapsed' }
       tokens.refresh(map[e.reason] ?? 'expiring')
     },
     'transport.register': () => {

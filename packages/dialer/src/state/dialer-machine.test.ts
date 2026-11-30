@@ -11,6 +11,7 @@ function sample(type: DialerEventType): DialerEvent {
     case 'refreshFailed': return { type, error: { code: 'token_unavailable', retryable: true }, fatal: false, retryInMs: 5_000, callLive: false }
     case 'startFailed': return { type, error: { code: 'microphone_unavailable', retryable: false } }
     case 'destroy': return { type, ringing: [] }
+    case 'registrationLapsed': return { type, callLive: false }
     default: return { type }
   }
 }
@@ -259,5 +260,80 @@ describe('effects', () => {
 
   test('the effect kind list has no duplicates', () => {
     expect(new Set(EFFECT_KINDS).size).toBe(EFFECT_KINDS.length)
+  })
+})
+
+describe('live test F5: a registration that lapsed with the voice token (a frozen tab)', () => {
+  const lapsed = (callLive = false): DialerEvent => ({ type: 'registrationLapsed', callLive })
+
+  test('ready → degraded with registration_lost and an immediate refresh; the device is never destroyed', () => {
+    const r = transitionDialer(modelIn('ready', { reregisterPending: true }), lapsed())
+    expect(r.state).toMatchObject({ status: 'degraded', registered: false, lapseRecovering: true, reregisterPending: false, warnings: [REGISTRATION_LOST] })
+    expect(r.effects).toEqual([
+      { kind: 'timer.cancel', scope: 'dialer', name: 'reregister' },
+      { kind: 'token.refresh', reason: 'lapsed' },
+      { kind: 'emit', target: 'dialer', event: { name: 'warning', warning: REGISTRATION_LOST } },
+    ])
+    expect(kinds(r.effects)).not.toContain('transport.destroy')
+    expect(transitionDialer(modelIn('refreshing'), lapsed()).state.status).toBe('degraded')
+  })
+
+  test('one wake (visible + resume + pageshow) recovers once; a warning already up is not raised twice', () => {
+    const once = run(modelIn('ready'), [lapsed(), lapsed(), lapsed()])
+    expect(once.outcomes).toEqual(['applied', 'ignored', 'ignored'])
+    const warned = transitionDialer(modelIn('degraded', { registered: false, warnings: [REGISTRATION_LOST] }), lapsed())
+    expect(kinds(warned.effects)).toEqual(['timer.cancel', 'token.refresh'])
+    expect(warned.state.lapseRecovering).toBe(true)
+  })
+
+  test('a live or ringing call: only a fresh token, the registration and status are left alone', () => {
+    const m = modelIn('ready')
+    const r = transitionDialer(m, lapsed(true))
+    expect(r.state).toBe(m)
+    expect(r.effects).toEqual([{ kind: 'token.refresh', reason: 'lapsed' }])
+  })
+
+  test('the fresh token registers (not just updateToken); registered → ready, warning cleared, the one re-register unused', () => {
+    const { m, effects } = run(modelIn('ready'), [lapsed(), { type: 'credentialsReady' }, { type: 'registered' }])
+    expect(kinds(effects)).toEqual(['timer.cancel', 'token.refresh', 'emit:warning', 'transport.register', 'emit:warningCleared'])
+    expect(m).toMatchObject({ status: 'ready', registered: true, lapseRecovering: false, reregisterUsed: false, warnings: [] })
+    // Afterwards a token refresh is an update again.
+    expect(kinds(transitionDialer(m, { type: 'credentialsReady' }).effects)).toEqual(['transport.updateToken'])
+  })
+
+  test('the old registration drops during the recovery: register again now, without the re-register timer', () => {
+    const r = run(modelIn('ready'), [lapsed(), { type: 'unregistered' }])
+    expect(kinds(r.effects).slice(-1)).toEqual(['transport.register'])
+    expect(r.m).toMatchObject({ reregisterUsed: false, reregisterPending: false, lapseRecovering: true })
+  })
+
+  test('the register itself fails: the ordinary lost-registration path takes over', () => {
+    const r = run(modelIn('ready'), [lapsed(), { type: 'registrationFailed' }])
+    expect(r.m).toMatchObject({ status: 'degraded', lapseRecovering: false, reregisterUsed: true, reregisterPending: true })
+  })
+
+  test('registered while still offline: recovered, stays degraded until online', () => {
+    const r = run(modelIn('ready'), [lapsed(), { type: 'offline' }, { type: 'registered' }])
+    expect(r.m).toMatchObject({ status: 'degraded', registered: true, lapseRecovering: false, online: false })
+  })
+
+  test('ignored before start, while starting, stopped or destroyed', () => {
+    for (const s of ['idle', 'starting', 'stopped', 'destroyed'] as const) expect(transitionDialer(modelIn(s), lapsed()).outcome, s).toBe('ignored')
+  })
+})
+
+describe('live test F7: back online without a registration registers at once', () => {
+  test('offline, registration lost, online → register now and drop the pending re-register timer', () => {
+    const r = run(modelIn('ready'), [{ type: 'offline' }, { type: 'unregistered' }, { type: 'online' }])
+    expect(r.m).toMatchObject({ status: 'degraded', online: true, reregisterPending: false })
+    expect(kinds(r.effects).slice(-4)).toEqual(['token.refresh', 'emit:warningCleared', 'timer.cancel', 'transport.register'])
+    // Its 'registered' then brings it back to ready.
+    expect(transitionDialer(r.m, { type: 'registered' }).state.status).toBe('ready')
+  })
+
+  test('still registered, or a lapse recovery running, or a repeated online: no extra register', () => {
+    expect(kinds(run(modelIn('ready'), [{ type: 'offline' }, { type: 'online' }]).effects)).not.toContain('transport.register')
+    expect(kinds(run(modelIn('ready'), [{ type: 'registrationLapsed', callLive: false }, { type: 'offline' }, { type: 'online' }]).effects)).not.toContain('transport.register')
+    expect(kinds(transitionDialer(modelIn('degraded', { registered: false, online: true }), { type: 'online' }).effects)).toEqual(['token.refresh'])
   })
 })
