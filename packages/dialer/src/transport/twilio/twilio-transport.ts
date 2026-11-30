@@ -15,6 +15,7 @@ import { createTwilioAudioRouting } from './twilio-audio-routing.js'
 import { TwilioCallHandle } from './twilio-call.js'
 import type { TwilioCallLike, TwilioDeviceLike, TwilioSdkLike } from './twilio-call.js'
 import { mapTwilioError, TOKEN_DEAD_CODES } from './twilio-errors.js'
+import { resendPresence } from './twilio-internals.js'
 
 /**
  * #475: an answered call survives a signalling outage this long (the SDK caps it at 30 s).
@@ -149,6 +150,10 @@ export class TwilioVoiceTransport implements VoiceTransport {
     // timer, so say so; without it the dialer would wait for a 'registered' the Device never emits again.
     // (Never destroy-and-recreate here: that drops a ring arriving now and the chosen devices.)
     if (this.#device.state === 'registered') queueMicrotask(() => this.#emit({ type: 'registered' }))
+    // Still registering: an earlier register's 'ready' never came (live re-check on 0.2.1: after a blip
+    // during a call the Device waited 30 s for its own re-send). Send the presence again now; the
+    // 'registered' that answers it reaches the dialer as usual.
+    else if (resendPresence(this.#device)) this.#log.debug('transport.event', { event: 'presence-resent' })
   }
 
   unregister(): void {
