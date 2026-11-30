@@ -95,7 +95,8 @@ export function readCallId(call: TwilioCallLike): string | null {
   }
 }
 
-const codeOf = (err: unknown): number | null => {
+/** A voice SDK error's numeric code, or null. */
+export const codeOf = (err: unknown): number | null => {
   const c = (err as { code?: unknown } | null)?.code
   return typeof c === 'number' ? c : null
 }
