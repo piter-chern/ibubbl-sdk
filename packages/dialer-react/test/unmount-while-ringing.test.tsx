@@ -1,7 +1,8 @@
 // R7-1 (plan rev 8): unmounting <DialerProvider> while a call is in
-// `incoming` destroys the Dialer, which ends the shared ring for every rep
-// and the dashboard. The Dialer warns `destroy_while_ringing` and writes
-// exactly one console.warn, and teardown still completes.
+// `incoming` destroys the Dialer, which drops that call from this page (other
+// tabs and the dashboard keep ringing, lab F6). The Dialer warns
+// `destroy_while_ringing` and writes exactly one console.warn, and teardown
+// still completes.
 // Its own file: the console warning is once per module instance (per page).
 
 import { describe, expect, test, vi } from 'vitest'
@@ -49,7 +50,7 @@ describe('unmounting <DialerProvider> during a ringing call', () => {
 
       expect(warnings).toEqual(['destroy_while_ringing'])
       expect(warn).toHaveBeenCalledTimes(1)
-      expect(String(warn.mock.calls[0]?.[0])).toContain('destroy() during a ringing call ends the ring for every rep and the dashboard')
+      expect(String(warn.mock.calls[0]?.[0])).toContain('destroy() during a ringing call: this page can no longer answer it')
       expect(h.logs.some((l) => l.entry.event === 'dialer.warning' && l.entry.fields['warning'] === 'destroy_while_ringing')).toBe(true)
       // The ring was ignored here once, the call closed with one reason, and the Dialer is gone.
       expect(fc.commands.filter((c) => c === 'ignore')).toHaveLength(1)

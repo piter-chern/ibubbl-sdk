@@ -33,10 +33,11 @@ Open http://localhost:5173 in Chrome or Safari (desktop).
 
 ## Things the example does on purpose
 
-- **One `Dialer`, created when the page loads.** Destroying a Dialer while a call rings ends the
-  ring for every rep and the dashboard: the caller goes to voicemail. So does reloading or
-  closing the tab while it rings; the SDK asks "leave page?" then, but browsers only show that
-  prompt after the user has clicked on the page (`start()` from a click gives one).
+- **One `Dialer`, created when the page loads.** Destroying a Dialer while a call rings drops
+  that call from this page: other tabs and the dashboard keep ringing, but this page can no
+  longer answer it. So does reloading or closing the tab while it rings; the SDK asks "leave
+  page?" then, but browsers only show that prompt after the user has clicked on the page
+  (`start()` from a click gives one).
 - **The API key never reaches this page.** The `tokenProvider` asks the token server, which
   mints. CI fails if the built bundle contains server-only code.
 - **One live call at a time** across the whole platform during the beta: a second call is

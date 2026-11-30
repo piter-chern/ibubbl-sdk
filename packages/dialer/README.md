@@ -40,4 +40,4 @@ Good to know:
   refused as busy before it rang (for example by a concurrent-call cap). The SDK can't tell these
   apart; iBubbl's call record may then say `failed`.
 
-Status: pre-release (0.x). Not published yet. The guide lives at docs.ibubbl.com.
+Status: pre-release (0.x), on npm. Read the guide: [Build your own dialer](https://docs.ibubbl.com/guides/build-your-own-dialer).

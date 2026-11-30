@@ -42,7 +42,7 @@ export const DIALER_WARNINGS = [
   w('session_mismatch', 'A token refresh returned another session during a live call; the current one is kept until the call ends.', 'Nothing for the rep; log it.'),
   w('input_device_lost', 'The selected microphone disappeared while no call was active; the default one is used.', 'Show "microphone changed to default" until cleared.'),
   w('output_device_lost', 'The selected speaker disappeared while no call was active; the default one is used.', 'Show "speaker changed to default" until cleared.'),
-  w('destroy_while_ringing', 'destroy() ran while a call rang, which ended that ring for every rep and the dashboard.', 'A developer error: create the Dialer once, at the app root.'),
+  w('destroy_while_ringing', 'destroy() ran while a call rang, so this page can no longer answer it; other tabs and the dashboard keep ringing.', 'A developer error: create the Dialer once, at the app root.'),
 ] as const
 
 /** A call warning's name. */

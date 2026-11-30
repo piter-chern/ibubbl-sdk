@@ -48,7 +48,7 @@ export type DialerEvent =
   // user
   | { readonly type: 'start' }
   | { readonly type: 'reconnect' }
-  /** ringing: the refs of calls in `incoming` (destroying ends their ring for everyone, R7-1). */
+  /** ringing: the refs of calls in `incoming` (destroying drops their ring from this page only; it rings on elsewhere, R7-1 / lab F6). */
   | { readonly type: 'destroy'; readonly ringing: readonly string[] }
   // tokens
   | { readonly type: 'credentialsReady' }
@@ -112,7 +112,7 @@ export const REGISTRATION_STABLE_MS = 60_000
 
 /** The warning when the device lost its registration for good. */
 export const REGISTRATION_LOST = 'registration_lost'
-/** The warning when destroy() ends a ringing call's shared ring (R7-1). */
+/** The warning when destroy() runs while a call rings: this page can no longer answer it (R7-1). */
 export const DESTROY_WHILE_RINGING = 'destroy_while_ringing'
 
 /** The warning while the browser is offline. */
@@ -141,8 +141,9 @@ const H = {
   destroy: (m: DialerModel, e: EventOf<'destroy'>): Step => ({
     state: { ...m, status: 'destroyed', registered: false },
     effects: [
-      // R7-1: closing the device's socket ends a shared ring for every rep and the dashboard.
-      // Ignore locally and say so (never block or delay the teardown).
+      // R7-1: closing the device's socket drops this page's copy of a shared ring; the 30 s signalling
+      // hold keeps it ringing in the other tabs and the dashboard (lab F6). Ignore locally and say so
+      // (never block or delay the teardown).
       ...e.ringing.map((callRef) => ({ kind: 'transport.ignore', callRef }) as const),
       ...(e.ringing.length > 0 ? [emit({ name: 'warning', warning: DESTROY_WHILE_RINGING })] : []),
       ...(m.hasCredentials ? [{ kind: 'beacon.releaseToken' } as const] : []),

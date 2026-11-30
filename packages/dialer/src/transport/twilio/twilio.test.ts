@@ -149,7 +149,7 @@ function pipeline(handle: TwilioCallHandle, start: { state: CallModel }) {
 }
 
 describe('device', () => {
-  test('Device options are pinned: warn logs, 60 s token lead, close protection, precise codes, the 30 s hold, no edge', () => {
+  test('Device options are pinned: warn logs, 60 s token lead, close protection, precise codes, the 30 s hold (lab F6: keeps a ring alive across a reload), no edge', () => {
     const o = deviceOptions({ closeProtection: true, debugLog: false }, 'x')
     expect(o).toEqual({
       logLevel: 'warn', tokenRefreshMs: 60_000, closeProtection: CLOSE_PROTECTION_MESSAGE, appName: 'ibubbl-sdk', appVersion: 'x',

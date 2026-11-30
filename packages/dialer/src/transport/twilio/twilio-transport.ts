@@ -16,7 +16,18 @@ import { TwilioCallHandle } from './twilio-call.js'
 import type { TwilioCallLike, TwilioDeviceLike, TwilioSdkLike } from './twilio-call.js'
 import { mapTwilioError, TOKEN_DEAD_CODES } from './twilio-errors.js'
 
-/** #475: an answered call survives a signalling outage this long (the SDK caps it at 30 s). */
+/**
+ * #475: an answered call survives a signalling outage this long (the SDK caps it at 30 s).
+ *
+ * Lab F6: the same hold keeps a ring alive when a ringing tab reloads, closes or destroy()s. Twilio
+ * holds that tab's leg for this long, so the other tabs and the dashboard keep ringing and the caller
+ * is not sent to voicemail early. With 0 (Twilio's default) such a tab ends the shared ring for
+ * everyone at once and sends the caller to voicemail. Do not lower it (pinned in twilio.test.ts).
+ *
+ * The hold outlasts the ring only while the inbound <Dial timeout> is at most 30 s (it is 30:
+ * imessage-platform-backend app/routers/calls.py:694,707). Twilio caps reconnectTimeout at 30 s,
+ * so a longer ring would again end for everyone when a ringing tab drops.
+ */
 export const CALL_SIGNALING_HOLD_MS = 30_000
 /** The prompt Twilio shows when leaving the page during an answered call. */
 export const CLOSE_PROTECTION_MESSAGE = 'A call is in progress. Leaving this page will end it.'

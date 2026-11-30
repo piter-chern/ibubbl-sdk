@@ -75,4 +75,4 @@ await feed.run(async (event) => {
 - `nextPage()` makes one request and returns `{ events, cursor, hasMore }` without saving
   anything, for a cron job or your own loop.
 
-Status: pre-release (0.x). Not published yet. The guide lives at docs.ibubbl.com.
+Status: pre-release (0.x), on npm. Read the guide: [Build your own dialer](https://docs.ibubbl.com/guides/build-your-own-dialer).
