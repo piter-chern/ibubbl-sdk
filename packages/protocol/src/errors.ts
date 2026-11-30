@@ -48,7 +48,7 @@ export const DIALER_ERRORS = {
   // ---- @ibubbl/dialer (plan §3 and the §6A error table) -------------------
   /** Warning only: the browser blocks audio until a click calls enableAudio(). */
   audio_blocked: { retryable: false },
-  /** The call is owned by another tab or user; only its owner can end it. */
+  /** The call is live in another tab or app of the same user (the same `external_user_id`); only that session can end it. Another user's call is `call_not_found`. */
   call_owned_elsewhere: { retryable: false },
   /** The contact opted out of calls. */
   number_suppressed: { retryable: false },

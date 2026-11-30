@@ -70,7 +70,7 @@ export class RateLimitedError extends DialerError {
   }
 }
 
-/** The call is owned by another tab or user; only its owner can end it. */
+/** The call is live in another tab or app of the same user (the same `external_user_id`); only that session can end it. Another user's call is `call_not_found`. */
 export class CallOwnedElsewhereError extends DialerError {
   /** From a call_owned_elsewhere refusal. */
   constructor(message: string, extras: { status?: number | null; requestId?: string | null; detail?: Readonly<Record<string, unknown>> | null } = {}) {

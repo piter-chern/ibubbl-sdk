@@ -2,8 +2,8 @@
 // its commands. It holds no call state of its own (it reads the snapshot;
 // it remembers only the last one, so a long-closed call still answers).
 
-import type { CallDirection, CallState, CloseReason } from '@ibubbl/dialer-protocol'
-import type { Engine } from '../engine/engine.js'
+import type { CallDirection, CallState, CloseReason, DialerErrorCode } from '@ibubbl/dialer-protocol'
+import type { Engine, EngineErrorData } from '../engine/engine.js'
 import type { CallSnapshot } from '../engine/snapshot-store.js'
 import type { CallPublicEvent } from '../state/effects.js'
 import { DialerError, toDialerError } from './errors.js'
@@ -43,6 +43,11 @@ export type CallEvents = {
 }
 
 const DIGITS = /^[0-9*#wW]{1,32}$/
+
+/** A call error as a public error: the backend's refusal when there is one (the same sentence, class and
+ *  detail as the rejection of `dialer.call()`), else the code alone. */
+const publicError = (code: DialerErrorCode, backendError: EngineErrorData | null): DialerError =>
+  backendError && backendError.code === code ? toDialerError(backendError) : new DialerError(code, code)
 
 /** One call, inbound or outbound. Get it from `dialer.call()`, the `incoming` event or `dialer.activeCall`. */
 export class Call {
@@ -206,7 +211,7 @@ export class Call {
    *
    * @internal
    */
-  _deliver(event: CallPublicEvent, durationS: number | null): void {
+  _deliver(event: CallPublicEvent, durationS: number | null, backendError: EngineErrorData | null = null): void {
     this.#last = this.#engine.callSnapshot(this.#ref) ?? this.#last
     switch (event.name) {
       case 'state': this.#emitter.emit('state', event.state, event.previous); return
@@ -214,12 +219,12 @@ export class Call {
       case 'reconnecting': this.#emitter.emit('reconnecting'); return
       case 'reconnected': this.#emitter.emit('reconnected'); return
       case 'closed':
-        this.#emitter.emit('closed', { reason: event.reason, error: event.error ? new DialerError(event.error.code, event.error.code) : null, durationS })
+        this.#emitter.emit('closed', { reason: event.reason, error: event.error ? publicError(event.error.code, backendError) : null, durationS })
         return
       case 'mute': this.#emitter.emit('mute', event.muted); return
       case 'warning': this.#emitter.emit('warning', event.warning); return
       case 'warningCleared': this.#emitter.emit('warningCleared', event.warning); return
-      case 'error': this.#emitter.emit('error', new DialerError(event.error.code, event.error.code)); return
+      case 'error': this.#emitter.emit('error', publicError(event.error.code, backendError)); return
     }
   }
 }

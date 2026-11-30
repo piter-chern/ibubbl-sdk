@@ -23,6 +23,7 @@ export type AllowanceLine = {
   calls_last_hour: AllowanceCounter
   calls_today: AllowanceCounter
   numbers_today: AllowanceCounter
+  /** This line's calls in progress at once: outbound calls placed and incoming calls answered (a call that only rings doesn't count). */
   at_once: AllowanceCounter
 }
 
@@ -31,10 +32,12 @@ export type AllowanceLine = {
 export type CallAllowance = {
   mode: 'enforce' | 'shadow'
   resets_at: string
+  /** This dialer session's limits; `at_once` counts its calls in progress at once: outbound calls placed and incoming calls answered (a call that only rings doesn't count). */
   session: { calls_last_10_min: AllowanceCounter; at_once: AllowanceCounter } | null
   customer: {
     calls_today: AllowanceCounter
     numbers_today: AllowanceCounter
+    /** The account's calls in progress at once: outbound calls placed and incoming calls answered (a call that only rings doesn't count). The other limits count outbound calls only. */
     at_once: AllowanceCounter
     minutes_today: AllowanceCounter
   }
