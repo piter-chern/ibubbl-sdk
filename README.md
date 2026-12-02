@@ -9,7 +9,7 @@ Make and take calls on your iBubbl lines from your own UI.
 | [`@ibubbl/dialer-server`](packages/dialer-server) | **Server only** (uses your API key): token minting and the ordered event feed. |
 | [`@ibubbl/dialer-protocol`](packages/protocol) | Shared types and codes: call states, close reasons, error codes, calling limits. |
 
-Status: pre-release (`0.x`), not published to npm yet. The guide and reference
+Status: pre-release (`0.x`), on npm. The guide and reference
 live at [docs.ibubbl.com](https://docs.ibubbl.com).
 
 ## How it fits together

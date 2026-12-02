@@ -5,4 +5,4 @@ stable error codes, the allowance (calling limits) shape and a few pure
 helpers. Zero runtime dependencies. Used by `@ibubbl/dialer` and
 `@ibubbl/dialer-server`; you rarely need it directly.
 
-Status: pre-release (0.x). Not published yet.
+Status: pre-release (0.x), on npm.
