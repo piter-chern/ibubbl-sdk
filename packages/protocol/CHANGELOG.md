@@ -1,5 +1,11 @@
 # @ibubbl/dialer-protocol
 
+## 0.2.3
+
+### Patch Changes
+
+- Released with `@ibubbl/dialer` 0.2.3. No changes of its own.
+
 ## 0.2.2
 
 ### Patch Changes
