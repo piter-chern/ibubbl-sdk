@@ -686,6 +686,14 @@ describe('nothing from the voice SDK reaches a log or an error in its own words'
     expect(line.line.startsWith('[voice][WSTransport] ')).toBe(true)
   })
 
+  test('a forwarded line names the call id in the dialer\'s words, then the scrubber drops its value', async () => {
+    const { sdk, events } = await transport(true)
+    sdk.Logger.warn?.('[TwilioVoice][Call]', 'CallSid CA0123456789abcdef0123456789abcdef')
+    const line = events.find((e) => e.type === 'log')
+    if (line?.type !== 'log') throw new Error('no log')
+    expect(line.line).toBe('[voice][Call] CallId [redacted]')
+  })
+
   test('register() rejects with the mapped code, not the SDK\'s error', async () => {
     const sdk = fakeSdk()
     const { log } = capture()

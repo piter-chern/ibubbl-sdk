@@ -19,6 +19,11 @@ describe('rewriteEngineLine', () => {
       'AccessTokenExpired: Access Token expired or expiration date invalid'],
     ['TwilioError: AccessTokenInvalid (20101): Invalid Access Token', 'VoiceError: AccessTokenInvalid: Invalid Access Token'],
     ['twilio.js and TWILIO and Twilio', 'voice.js and VOICE and Voice'],
+    // The 0.2.3 live test's forwarded line: the voice SDK's term for its call id.
+    ['[TwilioVoice][Call] Received an error from a different callsid: undefined',
+      '[voice][Call] Received an error from a different callid: undefined'],
+    ['{"CallSid":"[redacted]","callSid":"x","call_sid":"y","CALLSID":"z"}',
+      '{"CallId":"[redacted]","callId":"x","call_id":"y","CALLID":"z"}'],
   ])('rewrites %j', (input, want) => {
     const out = rewriteEngineLine(input)
     expect(out).toBe(want)
@@ -27,6 +32,7 @@ describe('rewriteEngineLine', () => {
 
   test('JSON stays JSON', () => {
     expect(JSON.parse(rewriteEngineLine('{"code":31005,"nested":{"a":1}}'))).toEqual({ code: '[voice]', nested: { a: 1 } })
+    expect(JSON.parse(rewriteEngineLine('{"CallSid":"[redacted]"}'))).toEqual({ CallId: '[redacted]' })
   })
 
   test.each([
@@ -35,6 +41,7 @@ describe('rewriteEngineLine', () => {
     'Server (8080) and Timeout (12345) and port (31005)',
     '{"code":1006,"reason":""}',
     'Error: Failed to fetch\n    at fetchToken (https://app.ibubbl.com/_next/static/chunks/31005.js:1:200)',
+    'CallSidCount and callsids and recallsid',
   ])('leaves %j unchanged', (line) => {
     expect(rewriteEngineLine(line)).toBe(line)
   })
