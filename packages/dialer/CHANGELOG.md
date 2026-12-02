@@ -1,5 +1,14 @@
 # @ibubbl/dialer
 
+## 0.2.3
+
+### Patch Changes
+
+- Debug log entries for call and device errors carry the dialer's own error code (`code`, such as `connection_failed`) instead of the voice service's internal number.
+- Forwarded debug lines (`debugLog`) and warn-level log entries use the dialer's own wording: lines read `[voice][…]`, the voice service's hosts read `voice-service`, and its error numbers are dropped. A failed registration rejects with `voice registration failed: <code>`.
+- The published sourcemaps keep their mappings but no longer embed the source text.
+- Internal: the voice engine adapter has neutral module and symbol names. No API change.
+
 ## 0.2.2
 
 ### Patch Changes
