@@ -7,8 +7,8 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { describe, expect, test } from 'vitest'
-import { TWILIO_ERROR_TABLE } from './twilio-errors.js'
-import { PINNED_TWILIO_VOICE_SDK } from './twilio-internals.js'
+import { ENGINE_ERROR_TABLE } from './engine-errors.js'
+import { PINNED_VOICE_SDK_VERSION } from './engine-internals.js'
 import { CALL_WARNINGS } from '../../api/warnings.js'
 
 const require = createRequire(import.meta.url)
@@ -19,7 +19,7 @@ const sdk = (p: string) => readFileSync(join(root, p), 'utf8')
 
 describe('tripwire: @twilio/voice-sdk', () => {
   test('is exactly 2.18.3, pinned exact in package.json', () => {
-    expect(JSON.parse(sdk('package.json')).version).toBe(PINNED_TWILIO_VOICE_SDK)
+    expect(JSON.parse(sdk('package.json')).version).toBe(PINNED_VOICE_SDK_VERSION)
     const own = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')) as { dependencies: Record<string, string> }
     expect(own.dependencies['@twilio/voice-sdk']).toBe('2.18.3')
   })
@@ -45,7 +45,7 @@ describe('tripwire: @twilio/voice-sdk', () => {
     expect(destroy).toContain('call.reject()')
   })
 
-  test('L2/L9: ignore() closes the call locally and sends nothing to Twilio', () => {
+  test('L2/L9: ignore() closes the call locally and sends nothing to the SDK', () => {
     const callJs = sdk('esm/twilio/call.js')
     const start = callJs.indexOf('    ignore() {')
     const body = callJs.slice(start, callJs.indexOf('\n    }\n', start))
@@ -142,10 +142,10 @@ describe('tripwire: @twilio/voice-sdk', () => {
     expect(all).not.toMatch(/\.resume\(\)/)
   })
 
-  test('every Twilio code in the error table is defined in the installed SDK; 31208 and 53002 are not', () => {
+  test('every SDK code in the error table is defined in the installed SDK; 31208 and 53002 are not', () => {
     const generated = sdk('esm/twilio/errors/generated.js')
     const defined = new Set([...generated.matchAll(/this\.code = (\d+);/g)].map((m) => Number(m[1])))
-    for (const row of TWILIO_ERROR_TABLE) for (const c of row.codes) expect(defined.has(c), String(c)).toBe(true)
+    for (const row of ENGINE_ERROR_TABLE) for (const c of row.codes) expect(defined.has(c), String(c)).toBe(true)
     expect(defined.has(31208)).toBe(false)
     expect(defined.has(53002)).toBe(false)
   })

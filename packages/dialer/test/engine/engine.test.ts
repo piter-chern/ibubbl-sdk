@@ -65,9 +65,9 @@ describe('page close is synchronous and in order (#473)', () => {
       'transport.ignore',
       'beacon /calls/end',
       'beacon /token/release',
-      'twilio.pagehide',
-      'twilio.reject:closed',
-      'twilio.reject:closed',
+      'engine.pagehide',
+      'engine.reject:closed',
+      'engine.reject:closed',
     ])
     expect(fc.commands).not.toContain('reject')
     for (const b of h.beacon.sent) expect(typeof b.body['credential']).toBe('string')

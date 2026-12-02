@@ -1,16 +1,16 @@
-// The Twilio half of the error taxonomy (plan §6A): every Twilio code maps
+// The voice SDK's half of the error taxonomy (plan §6A): every SDK code maps
 // to exactly one protocol code with its fixed `retryable`; anything unmapped
 // is unknown_error (raw detail only in debug logs). Codes verified against
 // the pinned @twilio/voice-sdk 2.18.3 (es5|esm/twilio/errors/generated.js);
-// twilio-errors.test.ts asserts each one still exists in the installed SDK.
+// engine.test.ts asserts each one still exists in the installed SDK.
 
 import type { CallDirection, CallErrorFact, DialerErrorCode } from '@ibubbl/dialer-protocol'
 
 /** One row of the table. */
-export type TwilioErrorRow = { readonly codes: readonly number[]; readonly code: DialerErrorCode | null; readonly note: string }
+export type EngineErrorRow = { readonly codes: readonly number[]; readonly code: DialerErrorCode | null; readonly note: string }
 
 /** The table (copied to the docs errors page). `code: null` = not an error: a close reason. */
-export const TWILIO_ERROR_TABLE: readonly TwilioErrorRow[] = [
+export const ENGINE_ERROR_TABLE: readonly EngineErrorRow[] = [
   { codes: [20101, 20104, 31204, 31205, 31201], code: 'token_unavailable', note: 'token dead/expired, or "Authorization error": renewal runs' },
   { codes: [31000, 31005, 31009, 53000, 53001, 53405], code: 'connection_failed', note: 'signalling or media connection' },
   { codes: [31401, 31402], code: 'microphone_unavailable', note: 'UserMedia permission denied / acquisition failed' },
@@ -22,7 +22,7 @@ export const TWILIO_ERROR_TABLE: readonly TwilioErrorRow[] = [
 export const TOKEN_DEAD_CODES: ReadonlySet<number> = new Set([20101, 20104, 31204, 31205, 31201])
 
 const BY_CODE = new Map<number, DialerErrorCode | null>()
-for (const row of TWILIO_ERROR_TABLE) for (const c of row.codes) BY_CODE.set(c, row.code)
+for (const row of ENGINE_ERROR_TABLE) for (const c of row.codes) BY_CODE.set(c, row.code)
 
 /** SIP 486 Busy Here (with enableImprovedSignalingErrorPrecision). */
 export const BUSY_CODE = 31486
@@ -36,19 +36,19 @@ export const NO_ANSWER_CODES: ReadonlySet<number> = new Set([31480, 31603])
  *  when there is no precise SIP code — but only when the end follows at once. */
 export const GENERIC_HANGUP_CODES: ReadonlySet<number> = new Set([31005, 31000])
 
-/** Whether a Twilio code on an unanswered outbound call is a close reason (busy / no answer),
+/** Whether an SDK code on an unanswered outbound call is a close reason (busy / no answer),
  *  not something to report as an error. Moved here from @ibubbl/dialer-protocol: only the
- *  adapter knows Twilio codes. */
+ *  adapter knows SDK codes. */
 export function isCallOutcomeCode(code: number | null | undefined, direction: CallDirection, opened: boolean): boolean {
   return direction === 'outbound' && !opened && typeof code === 'number'
     && (code === BUSY_CODE || NO_ANSWER_CODES.has(code) || GENERIC_HANGUP_CODES.has(code))
 }
 
-/** A Twilio call error as the iBubbl-level fact protocol's closeReason takes (no Twilio code
+/** An SDK call error as the iBubbl-level fact protocol's closeReason takes (no SDK code
  *  leaves this file). The cause is busy / no_answer / hangup_unclear only on an unanswered
  *  outbound call; anything else is failed. */
-export function classifyTwilioError(code: number | null | undefined, direction: CallDirection, opened: boolean): CallErrorFact {
-  const mapped = mapTwilioError(code)
+export function classifyEngineError(code: number | null | undefined, direction: CallDirection, opened: boolean): CallErrorFact {
+  const mapped = mapEngineError(code)
   if (direction === 'outbound' && !opened && typeof code === 'number') {
     if (code === BUSY_CODE) return { cause: 'busy', code: mapped }
     if (NO_ANSWER_CODES.has(code)) return { cause: 'no_answer', code: mapped }
@@ -57,8 +57,8 @@ export function classifyTwilioError(code: number | null | undefined, direction: 
   return { cause: 'failed', code: mapped }
 }
 
-/** A Twilio code as a protocol code. Close-reason codes seen as plain errors read as call_failed. */
-export function mapTwilioError(code: number | null | undefined): DialerErrorCode {
+/** An SDK code as a protocol code. Close-reason codes seen as plain errors read as call_failed. */
+export function mapEngineError(code: number | null | undefined): DialerErrorCode {
   if (typeof code !== 'number') return 'unknown_error'
   const hit = BY_CODE.get(code)
   if (hit !== undefined) return hit ?? 'call_failed'

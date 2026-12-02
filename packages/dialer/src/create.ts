@@ -1,6 +1,6 @@
 // createEngine(options): builds the platform, the log, the backend client
-// and the engine, and loads the Twilio adapter lazily — the only dynamic
-// import('./transport/twilio/…') in the package, so no bundle loads the voice
+// and the engine, and loads the voice engine adapter lazily — the only dynamic
+// import('./transport/voice-engine/…') in the package, so no bundle loads the voice
 // SDK before a dialer is created in a browser. Imported by api/dialer.ts;
 // never imports api/.
 
@@ -40,8 +40,8 @@ export function createEngine(options: CreateEngineOptions): Engine {
   const log = createLog({ logger: options.logger, level: options.logLevel })
   const http = createHttp({ baseUrl: options.apiBaseUrl, fetch: platform.fetch, scheduler: platform.scheduler, clock: platform.clock, log })
   const loadTransport = options.transport ?? (async (): Promise<VoiceTransport> => {
-    const { createTwilioVoiceTransport } = await import('./transport/twilio/twilio-transport.js')
-    return createTwilioVoiceTransport({ log, registry })
+    const { createVoiceEngineTransport } = await import('./transport/voice-engine/engine-transport.js')
+    return createVoiceEngineTransport({ log, registry })
   })
   return createEngineCore({ platform, registry, log, http, tokenProvider: options.tokenProvider, loadTransport, options: options.engine })
 }

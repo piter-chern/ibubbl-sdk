@@ -9,7 +9,7 @@ import assert from 'node:assert'
 import {
   createLogForwarder,
   formatLogArgs,
-  installLoglevelForwarding as installTwilioLogForwarding,
+  installLoglevelForwarding as installVoiceLogForwarding,
   LOG_MAX_CHARS,
   LOG_MAX_PER_WINDOW,
   LOG_WINDOW_MS,
@@ -37,13 +37,13 @@ function assertClean(text) {
 // scrubLogText
 // ---------------------------------------------------------------------------
 
-test('scrub: a Twilio access token goes', () => {
+test('scrub: a voice SDK access token goes', () => {
   const out = scrubLogText(`[TwilioVoice][PStream] Sending: {"type":"listen","payload":{"token":"${JWT}"}}`)
   assertClean(out)
   assert.ok(out.startsWith('[TwilioVoice][PStream] Sending:'))
 })
 
-test('scrub: Twilio SIDs go, a call_id UUID stays', () => {
+test('scrub: provider SIDs go, a call_id UUID stays', () => {
   const out = scrubLogText(`call ${CALL_SID} on ${ACCOUNT_SID} (call_id ${CALL_ID})`)
   assertClean(out)
   assert.ok(out.includes(CALL_ID))
@@ -173,7 +173,7 @@ test('forwarder: a throwing post never escapes', () => {
 })
 
 // ---------------------------------------------------------------------------
-// installTwilioLogForwarding (a fake loglevel logger)
+// installVoiceLogForwarding (a fake loglevel logger)
 // ---------------------------------------------------------------------------
 
 function fakeLogger({ level = 3, withRebuild = true } = {}) {
@@ -201,7 +201,7 @@ function fakeLogger({ level = 3, withRebuild = true } = {}) {
 test('plugin: warn and error go to the console first, then to forward; never setLevel', () => {
   const { logger, consoleCalls } = fakeLogger()
   const got = []
-  assert.strictEqual(installTwilioLogForwarding(logger, (level, args) => {
+  assert.strictEqual(installVoiceLogForwarding(logger, (level, args) => {
     got.push([level, ...args])
     assert.strictEqual(consoleCalls.length, got.length, 'console line first')
   }), true)
@@ -218,22 +218,22 @@ test('plugin: re-installing swaps the target, never wraps twice', () => {
   const { logger, consoleCalls } = fakeLogger()
   const first = []
   const second = []
-  installTwilioLogForwarding(logger, (l) => first.push(l))
-  installTwilioLogForwarding(logger, (l) => second.push(l))
+  installVoiceLogForwarding(logger, (l) => first.push(l))
+  installVoiceLogForwarding(logger, (l) => second.push(l))
   logger.warn('x')
   assert.deepStrictEqual([first.length, second.length, consoleCalls.length], [0, 1, 1])
 })
 
 test('plugin: a throwing forward never reaches the SDK', () => {
   const { logger, consoleCalls } = fakeLogger()
-  installTwilioLogForwarding(logger, () => { throw new Error('boom') })
+  installVoiceLogForwarding(logger, () => { throw new Error('boom') })
   assert.doesNotThrow(() => logger.error('x'))
   assert.strictEqual(consoleCalls.length, 1)
 })
 
 test('plugin: no logger or no rebuild means false, and never throws', () => {
-  assert.strictEqual(installTwilioLogForwarding(null, () => {}), false)
-  assert.strictEqual(installTwilioLogForwarding({}, () => {}), false)
+  assert.strictEqual(installVoiceLogForwarding(null, () => {}), false)
+  assert.strictEqual(installVoiceLogForwarding({}, () => {}), false)
   const { logger } = fakeLogger({ withRebuild: false })
-  assert.strictEqual(installTwilioLogForwarding(logger, () => {}), false)
+  assert.strictEqual(installVoiceLogForwarding(logger, () => {}), false)
 })

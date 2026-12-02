@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { rewriteEngineLine } from './twilio-log.js'
+import { rewriteEngineLine } from './engine-log.js'
 
 // The same cases as the dashboard's tests/embed-dialer-log.test.mjs
 // (neutralizeVendorText): the two copies of the rules must agree.

@@ -4,29 +4,30 @@
 
 The public iBubbl calling SDK — `@ibubbl/dialer-protocol`, `@ibubbl/dialer`,
 `@ibubbl/dialer-react`, and the Node-only `@ibubbl/dialer-server`.
-Public repo, MIT. **Twilio is an implementation detail: never in public types,
-error codes, messages, logs or docs.**
+Public repo, MIT. **The voice provider is an implementation detail: never in public types,
+error codes, messages, logs or docs. It lives only in the voice engine adapter
+(`src/transport/voice-engine/`).**
 
 ## Layers and import rules (`@ibubbl/dialer`)
 
 | # | Layer | Dir | Owns | Never |
 |---|---|---|---|---|
-| L-API | Public API | `src/api/` | thin `Dialer` / `Call` classes, typed event emitter, error classes, `getSnapshot`/`subscribe`; each method validates input and forwards one command to the engine | touches Twilio, WebRTC, `fetch`, storage or timers; holds state of its own (it reads the engine's snapshot) |
+| L-API | Public API | `src/api/` | thin `Dialer` / `Call` classes, typed event emitter, error classes, `getSnapshot`/`subscribe`; each method validates input and forwards one command to the engine | touches the voice SDK, WebRTC, `fetch`, storage or timers; holds state of its own (it reads the engine's snapshot) |
 | L-FSM | Call state machine | `src/state/` | explicit finite state machines (call + dialer): states, events, a transition table, `transition(state, event) → {state, effects[]}`; built on `@ibubbl/dialer-protocol` types | does I/O, reads the clock, sets timers, imports anything but the protocol package and its own files |
-| L-VT | Signaling/voice transport | `src/transport/` | the iBubbl-owned `VoiceTransport` / `VoiceCallHandle` / `AudioRoutingPort` interfaces; `src/transport/twilio/` = the Twilio adapter, the ONLY code that imports `@twilio/voice-sdk` (incl. #479 private-internals access + tripwire); maps Twilio codes → protocol error codes | leaks a Twilio type, code, SID or class past the adapter |
-| L-MD | Media/device | `src/media/` | mic permission probe/release, audio unlock + `enableAudio()` + `audioPlayable`, ringtone on/off, input/output device listing + switching | imports the Twilio adapter (it drives Twilio's audio only through `AudioRoutingPort`) |
-| L-BE | iBubbl backend client | `src/backend/` | `http.ts`, `timeouts.ts`, `token-manager.ts`, `calls-api.ts`, `beacons.ts` | knows about Twilio, media or the FSM |
-| — | Engine (composition root) | `src/engine/` | the only place that wires layers: feeds transport/backend/media/timer events into the FSMs, executes the FSMs' effects, publishes the snapshot | imports `src/transport/twilio/` statically (it receives a `VoiceTransport` from `create.ts`) |
+| L-VT | Signaling/voice transport | `src/transport/` | the iBubbl-owned `VoiceTransport` / `VoiceCallHandle` / `AudioRoutingPort` interfaces; `src/transport/voice-engine/` = the voice engine adapter, the ONLY code that imports `@twilio/voice-sdk` (incl. #479 private-internals access + tripwire); maps the SDK's codes → protocol error codes | leaks an SDK type, code, SID or class past the adapter |
+| L-MD | Media/device | `src/media/` | mic permission probe/release, audio unlock + `enableAudio()` + `audioPlayable`, ringtone on/off, input/output device listing + switching | imports the voice engine adapter (it drives the SDK's audio only through `AudioRoutingPort`) |
+| L-BE | iBubbl backend client | `src/backend/` | `http.ts`, `timeouts.ts`, `token-manager.ts`, `calls-api.ts`, `beacons.ts` | knows about the voice SDK, media or the FSM |
+| — | Engine (composition root) | `src/engine/` | the only place that wires layers: feeds transport/backend/media/timer events into the FSMs, executes the FSMs' effects, publishes the snapshot | imports `src/transport/voice-engine/` statically (it receives a `VoiceTransport` from `create.ts`) |
 | — | Platform ports | `src/platform/` | `Clock`, `Scheduler`, `KeyValueStorage`, `TabChannel`, `PageLifecycle`, the disposal registry — interfaces + browser implementations | imports any other layer |
 
-| From ↓ may import → | protocol | api | `create.ts` | engine | state | transport (iface) | transport/twilio | media | backend | platform | `@twilio/voice-sdk` |
+| From ↓ may import → | protocol | api | `create.ts` | engine | state | transport (iface) | transport/voice-engine | media | backend | platform | `@twilio/voice-sdk` |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | api | ✅ | ✅ | ✅ (`createEngine`) | types only | types only | types only | ❌ | types only | types only | ❌ | ❌ |
 | `create.ts` | ✅ | ❌ | — | ✅ | ❌ | ✅ | dynamic `import()` only | ✅ | ✅ | ✅ | ❌ |
 | engine | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ |
 | state | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | transport (iface) | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| transport/twilio | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ✅ (only here) |
+| transport/voice-engine | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ✅ (only here) |
 | media | ✅ | ❌ | ❌ | ❌ | ❌ | `audio-routing.ts` only | ❌ | ✅ | ❌ | ✅ | ❌ |
 | backend | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ |
 | platform | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
@@ -49,11 +50,11 @@ needs `.dependency-cruiser.cjs` and this table changed in the same commit.
 
 ## Hard rules
 
-- Only `src/transport/twilio/**` imports `@twilio/voice-sdk`, pinned exact
-  (**2.18.3**) with tripwire tests — an SDK bump re-checks every
+- Only the voice engine adapter (`src/transport/voice-engine/**`) imports
+  `@twilio/voice-sdk`, pinned exact (**2.18.3**) with tripwire tests — an SDK bump re-checks every
   private-internals use.
-- Twilio's numeric error codes (20xxx / 31xxx / 53xxx) are named only in
-  `src/transport/twilio/**` (`twilio-errors.ts`): everything else, the protocol
+- The voice SDK's numeric error codes (20xxx / 31xxx / 53xxx) are named only in
+  the voice engine adapter (`engine-errors.ts`): everything else, the protocol
   package included, sees protocol codes and `CallErrorFact`s. Raw codes never
   leave the adapter: logs carry the mapped protocol code too. ESLint
   (`no-restricted-syntax`) enforces it.
@@ -69,8 +70,8 @@ needs `.dependency-cruiser.cjs` and this table changed in the same commit.
 ## Naming
 
 Files kebab-case; classes/types PascalCase; interfaces have no `I` prefix;
-ports end in `Port` (`AudioRoutingPort`), adapters are named by vendor
-(`TwilioVoiceTransport`); public events camelCase (`warningCleared`), wire
+ports end in `Port` (`AudioRoutingPort`), adapters are named by role,
+never by vendor (`VoiceEngineTransport`, `engine-*.ts`); public events camelCase (`warningCleared`), wire
 fields snake_case (`call_id`); unit tests `*.test.ts` next to their source,
 fakes in `test/fakes/`.
 
@@ -90,7 +91,7 @@ tests, run after `build`). Node ≥ 22.14, npm ≥ 11.5.1.
 - A user command in the wrong state throws/rejects `DialerError`
   `invalid_state` (`hangup()` on an ending call is a no-op).
 - A late transport/backend/timer event is ignored, logged to `debugLog` and
-  counted, never thrown (never inside Twilio's handlers).
+  counted, never thrown (never inside the SDK's handlers).
 - An ignored transition returns the same state object and no effects.
 - `src/state/**` keeps 100% branch coverage (enforced by the vitest
   thresholds).
@@ -100,7 +101,7 @@ tests, run after `build`). Node ≥ 22.14, npm ≥ 11.5.1.
 
 Log only through `src/log/` with a fixed `event` name and `fields` (no free
 text, no `console.*` elsewhere — lint `no-console`); every entry is redacted:
-tokens, credentials, JWTs and Twilio ids removed, phone numbers masked to the
+tokens, credentials, JWTs and provider ids removed, phone numbers masked to the
 last 4 digits, contact names and `external_user_id` replaced; a new log path
 needs a case in the redaction test. Every backend call takes its timeout and
 retry from `src/backend/timeouts.ts`.
@@ -116,7 +117,7 @@ reference; tsconfig strictness flags stay on.
 Register every listener/timer/track/channel in the disposal registry (the
 leak test must stay at zero); every backoff is jittered; no teardown in
 `beforeunload`; new error inputs get a row in the error table and its test;
-Twilio owns ICE/reconnection — don't add our own.
+the voice SDK owns ICE/reconnection — don't add our own.
 
 ## Runtime rules
 

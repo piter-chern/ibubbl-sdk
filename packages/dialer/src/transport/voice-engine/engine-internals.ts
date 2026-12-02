@@ -1,7 +1,7 @@
-// "Let go of a call Twilio closed without a word" (#479), ported from the
+// "Let go of a call the SDK closed without a word" (#479), ported from the
 // dashboard's lib/embed-dialer-api.ts (origin/main 91bab12).
 //
-// When Twilio's signalling drops before a call was answered (no reconnect
+// When the SDK's signalling drops before a call was answered (no reconnect
 // token yet), the Voice SDK (2.18.3 call.js _onTransportClose) marks the call
 // closed and emits nothing else. It never closes the call's media, and a later
 // disconnect() returns early on a closed call. So the microphone and the
@@ -14,20 +14,20 @@
 //     (PeerConnection.close() is not idempotent);
 //   - first the ICE-restart backoff is reset, so a pending restart timer
 //     can't fire into the closed PeerConnection.
-// Never throws. twilio-internals.test.ts pins the SDK version and the shape
+// Never throws. engine-tripwire.test.ts pins the SDK version and the shape
 // this relies on, so an SDK upgrade fails CI until this is re-checked.
 
 /** The pinned SDK version every private-internals use was checked against. */
-export const PINNED_TWILIO_VOICE_SDK = '2.18.3'
+export const PINNED_VOICE_SDK_VERSION = '2.18.3'
 
-/** The private parts of a Twilio Call this touches, all optional. */
+/** The private parts of an SDK Call this touches, all optional. */
 export type SilentlyClosedCall = {
   status?: () => string
   _mediaHandler?: { status?: unknown; close?: () => void } | null
   _mediaReconnectBackoff?: { reset?: () => void } | null
 } | null | undefined
 
-/** Closes the media of a call Twilio closed silently. True when it did. */
+/** Closes the media of a call the SDK closed silently. True when it did. */
 export function releaseSilentlyClosedCall(call: SilentlyClosedCall): boolean {
   try {
     if (!call || typeof call.status !== 'function' || call.status() !== 'closed') return false
@@ -56,9 +56,9 @@ export function releaseSilentlyClosedCall(call: SilentlyClosedCall): boolean {
 // state, and no public API re-sends the presence, so this calls the private
 // _sendPresence(true) once, guarded: it re-sends the same 'register' message
 // the timer would, and restarts that timer. Never throws; a rejection of its
-// promise is swallowed. The tripwire pins its shape (twilio-tripwire.test.ts).
+// promise is swallowed. The tripwire pins its shape (engine-tripwire.test.ts).
 
-/** The private part of a Twilio Device this touches, optional. */
+/** The private part of an SDK Device this touches, optional. */
 export type PresenceDevice = {
   readonly state?: string
   _sendPresence?: (presence: boolean) => Promise<void> | void

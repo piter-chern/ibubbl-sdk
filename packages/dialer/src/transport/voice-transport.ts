@@ -1,5 +1,5 @@
-// The iBubbl-owned voice transport interfaces. The Twilio adapter
-// (transport/twilio/) implements them; nothing outside it knows a vendor
+// The iBubbl-owned voice transport interfaces. The voice engine adapter
+// (transport/voice-engine/) implements them; nothing outside it knows a vendor
 // type, code, id or class. Errors arrive here already as protocol codes.
 
 import type { DialerErrorCode } from '@ibubbl/dialer-protocol'

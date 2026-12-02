@@ -1,10 +1,10 @@
-// A fake voice transport + calls, behaving like the Twilio adapter over
+// A fake voice transport + calls, behaving like the voice engine adapter over
 // 2.18.3 does: disconnect() → 'disconnected' one microtask later (the adapter
 // waits for a same-task error); ignore() emits nothing; mute() echoes
 // 'muted'; the shared AudioContext does not exist until a device is created
 // or the click creates it (Device._getOrCreateAudioContext), and a
 // statechange listener attached before that hears nothing. Optionally it
-// installs its own pagehide handler AFTER the engine's, the way Twilio's
+// installs its own pagehide handler AFTER the engine's, the way the SDK's
 // Device does (#473), and rejects ringing calls there.
 
 import type { AudioContextStateName, AudioRoutingPort } from '../../src/transport/audio-routing.js'
@@ -39,7 +39,7 @@ export class FakeAudioRouting implements AudioRoutingPort {
   }
   audioContextState(): AudioContextStateName { return this.contextExists ? this.state : 'unavailable' }
   onAudioContextStateChange(listener: (s: AudioContextStateName) => void): () => void {
-    // No context yet: like Twilio's routing, nothing to listen to (the listener never fires).
+    // No context yet: like the SDK's routing, nothing to listen to (the listener never fires).
     if (!this.contextExists) return () => {}
     this.#listeners.add(listener)
     return () => this.#listeners.delete(listener)
@@ -108,9 +108,9 @@ export class FakeCall implements VoiceCallHandle {
     this.order.push('transport.ignore')
     if (this.#status === 'pending') this.#status = 'closed'
   }
-  /** What Twilio's own pagehide destroy() does to a ringing call (#473). */
+  /** What the SDK's own pagehide destroy() does to a ringing call (#473). */
   reject(): void {
-    this.order.push(`twilio.reject:${this.#status}`)
+    this.order.push(`engine.reject:${this.#status}`)
     if (this.#status !== 'pending') return
     this.emit({ type: 'rejected' })
   }
@@ -178,10 +178,10 @@ export class FakeVoiceTransport implements VoiceTransport {
       this.order.push('device.created')
       this.audio.createContext()
       this.emit({ type: 'deviceCreated' })
-      // Like Twilio's Device constructor: its own pagehide → destroy() → reject() ringing calls.
+      // Like the SDK's Device constructor: its own pagehide → destroy() → reject() ringing calls.
       if (this.lifecycle) {
         this.#devicePagehide = this.lifecycle.onPageHide(() => {
-          this.order.push('twilio.pagehide')
+          this.order.push('engine.pagehide')
           for (const c of this.calls) c.reject()
         })
       }
