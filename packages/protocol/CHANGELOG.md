@@ -1,5 +1,11 @@
 # @ibubbl/dialer-protocol
 
+## 0.2.5
+
+### Patch Changes
+
+- The README says the package is on npm. No code changes.
+
 ## 0.2.4
 
 ### Patch Changes

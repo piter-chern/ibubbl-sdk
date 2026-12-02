@@ -1,5 +1,11 @@
 # @ibubbl/dialer-react
 
+## 0.2.5
+
+### Patch Changes
+
+- Released with `@ibubbl/dialer` 0.2.5 (peer `^0.2.5`): upgrade both together. No changes of its own.
+
 ## 0.2.4
 
 ### Patch Changes
