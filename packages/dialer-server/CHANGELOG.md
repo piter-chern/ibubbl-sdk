@@ -1,5 +1,11 @@
 # @ibubbl/dialer-server
 
+## 0.2.4
+
+### Patch Changes
+
+- Released with `@ibubbl/dialer` 0.2.4. No changes of its own.
+
 ## 0.2.3
 
 ### Patch Changes
