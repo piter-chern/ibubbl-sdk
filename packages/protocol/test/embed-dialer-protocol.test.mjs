@@ -1,6 +1,6 @@
 // Ported from the dashboard's tests/embed-dialer-protocol.test.mjs (origin/main 91bab12):
-// Twilio's numeric codes left this package (user decision before 0.1.0): the Twilio-code
-// tests moved to @ibubbl/dialer's transport/twilio/twilio-errors.test.ts, and the errors
+// The voice SDK's numeric codes left this package (user decision before 0.1.0): the provider-code
+// tests moved to @ibubbl/dialer's transport/voice-engine/engine.test.ts, and the errors
 // here are the adapter's iBubbl-level facts (BUSY, NO_ANSWER, UNCLEAR, FAILED, MIC below).
 // node:test → vitest's runner; node:assert kept; imports point at the package.
 // The embeddable dialer's message protocol 2 (lib/embed-dialer-protocol.ts):
@@ -226,7 +226,7 @@ test('closeReason: every precedence row', () => {
   assert.deepStrictEqual(r({ declined: true, error: { ...UNCLEAR, beforeEnd: true } }), { reason: 'rejected' })
   // A Decline flag on an outbound call means nothing.
   assert.deepStrictEqual(r({ direction: 'outbound', declined: true }), { reason: 'no_answer' })
-  // 2. The dialer gave up on a call Twilio closed silently.
+  // 2. The dialer gave up on a call the voice SDK closed silently.
   assert.deepStrictEqual(r({ direction: 'outbound', forced: 'connection_failed' }),
     { reason: 'failed', error: { code: 'connection_failed', retryable: true } })
   // 3. Errors before open, outbound: busy / no answer, else failed.
@@ -280,7 +280,7 @@ test('closeReason: the backend’s ring outcome closes an unanswered inbound rin
   assert.deepStrictEqual(r({ elsewhere: undefined }), { reason: 'not_answered_here' })
 })
 
-// (isCallOutcomeCode moved to @ibubbl/dialer's transport/twilio/twilio-errors.ts with its test.)
+// (isCallOutcomeCode moved to @ibubbl/dialer's transport/voice-engine/engine-errors.ts with its test.)
 
 // ---------------------------------------------------------------------------
 // The call tracker, driven by a fake voice call (an EventEmitter); its 'error' events carry
@@ -312,7 +312,7 @@ test('tracker T1: inbound answered, Wi-Fi blip, mute, rep hangs up', async () =>
   const call = new FakeCall()
   const ref = h.tracker.begin(call, { direction: 'inbound', number: '+16465550182', callId: '1926b3e3-4c1a-4d8e-9b55-0a7e2c6f1d42' })
   assert.strictEqual(h.tracker.begin(call, { direction: 'inbound', number: 'x', callId: null }), ref, 'second begin: same ref, nothing posted')
-  call.emit('ringing', true) // inbound: Twilio never sends it; ignored anyway
+  call.emit('ringing', true) // inbound: the voice SDK never sends it; ignored anyway
   h.tick(4_000)
   call.emit('accept', call)
   call.emit('accept', call) // a duplicate changes nothing
@@ -351,7 +351,7 @@ test('tracker T1: inbound answered, Wi-Fi blip, mute, rep hangs up', async () =>
     assert.strictEqual(m.call_ref, ref)
     assert.strictEqual(m.call_id, '1926b3e3-4c1a-4d8e-9b55-0a7e2c6f1d42')
     assert.match(m.at, /^2026-11-25T21:\d\d:\d\d\.\d{3}Z$/)
-    assert.ok(!JSON.stringify(m).includes('CA'), 'nothing Twilio-call-id shaped')
+    assert.ok(!JSON.stringify(m).includes('CA'), 'nothing provider-call-id shaped')
   }
   assert.deepStrictEqual(h.sent[0], {
     type: 'ibubbl:call-state', protocol: 2, call_ref: ref, call_id: '1926b3e3-4c1a-4d8e-9b55-0a7e2c6f1d42', seq: 1,
@@ -364,7 +364,7 @@ test('tracker T2: mic denied on Answer — disconnect BEFORE error still closes 
   const h = harness()
   const call = new FakeCall()
   h.tracker.begin(call, { direction: 'inbound', number: '+16465550182', callId: null })
-  // Twilio: _disconnect() emits 'disconnect' (the hook's onEnd -> end), then 'error' in the same task.
+  // The voice SDK: _disconnect() emits 'disconnect' (the hook's onEnd -> end), then 'error' in the same task.
   h.tracker.end(call)
   call.emit('error', MIC)
   await h.flush()

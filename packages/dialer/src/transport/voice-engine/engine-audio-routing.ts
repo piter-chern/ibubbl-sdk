@@ -1,4 +1,4 @@
-// AudioRoutingPort over Twilio: the SDK's shared AudioContext
+// AudioRoutingPort over the voice SDK: its shared AudioContext
 // (Device.audioContext, which the ringtone plays through and which the SDK
 // never resumes itself — lab L6) and the Device's AudioHelper.
 //
@@ -9,12 +9,12 @@
 // tripwire) and resumes it at once.
 
 import type { AudioContextStateName, AudioRoutingPort } from '../audio-routing.js'
-import type { TwilioDeviceLike, TwilioSdkLike } from './twilio-call.js'
+import type { EngineDeviceLike, EngineSdkLike } from './engine-call.js'
 
 const STATES: ReadonlySet<string> = new Set(['running', 'suspended', 'interrupted', 'closed'])
 
 /** The routing for one SDK and its (current) Device. */
-export function createTwilioAudioRouting(sdk: TwilioSdkLike, device: () => TwilioDeviceLike | null): AudioRoutingPort {
+export function createEngineAudioRouting(sdk: EngineSdkLike, device: () => EngineDeviceLike | null): AudioRoutingPort {
   const context = () => {
     try {
       return sdk.Device.audioContext ?? null

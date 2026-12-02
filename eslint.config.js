@@ -10,8 +10,8 @@ import tseslint from 'typescript-eslint'
 const STATE_GLOBALS = ['Date', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'queueMicrotask', 'fetch', 'window', 'document', 'navigator', 'crypto', 'performance', 'localStorage', 'sessionStorage', 'BroadcastChannel']
 const BROWSER_GLOBALS = ['window', 'document', 'navigator', 'location', 'localStorage', 'sessionStorage', 'BroadcastChannel', 'AudioContext', 'HTMLAudioElement', 'MediaStream', 'RTCPeerConnection']
 
-const noTwilio = {
-  patterns: [{ group: ['@twilio/*'], message: 'Only packages/dialer/src/transport/twilio/** may import @twilio/voice-sdk.' }],
+const noVoiceSdk = {
+  patterns: [{ group: ['@twilio/*'], message: 'Only the voice engine adapter (src/transport/voice-engine/**) may import @twilio/voice-sdk.' }],
 }
 
 /** The public surface whose exports need TSDoc: package entries and what they re-export. */
@@ -40,7 +40,7 @@ export default tseslint.config(
     rules: {
       'import-x/no-default-export': 'error',
       'no-console': 'error',
-      'no-restricted-imports': ['error', noTwilio],
+      'no-restricted-imports': ['error', noVoiceSdk],
       '@typescript-eslint/consistent-type-imports': ['error', { fixStyle: 'separate-type-imports' }],
       '@typescript-eslint/restrict-template-expressions': ['error', { allowNumber: true }],
       '@typescript-eslint/no-unnecessary-condition': 'off',
@@ -59,21 +59,21 @@ export default tseslint.config(
     languageOptions: { globals: { ...globals.node } },
     rules: { 'no-console': 'off' },
   },
-  // The one place allowed to import Twilio.
+  // The one place allowed to import the voice SDK: the voice engine adapter.
   {
-    files: ['packages/dialer/src/transport/twilio/**'],
+    files: ['packages/dialer/src/transport/voice-engine/**'],
     rules: { 'no-restricted-imports': 'off' },
   },
-  // Twilio's numeric error codes (20xxx, 31xxx, 53xxx) are named only in the adapter: no other
+  // The voice SDK's numeric error codes (20xxx, 31xxx, 53xxx) are named only in the voice engine adapter: no other
   // package or layer may map, compare or emit them (user decision before 0.1.0). Raw codes reach
   // debug logs only, from the adapter, through the redactor.
   {
     files: ['packages/**/*.{ts,tsx,js,mjs,cjs}'],
-    ignores: ['packages/dialer/src/transport/twilio/**'],
+    ignores: ['packages/dialer/src/transport/voice-engine/**'],
     rules: {
       'no-restricted-syntax': ['error', {
         selector: 'Literal[raw=/^[\'"`]?(20|31|53)[0-9]{3}[\'"`]?$/]',
-        message: 'A Twilio error code: only packages/dialer/src/transport/twilio/** may name one (map it to a protocol code or CallErrorFact there).',
+        message: 'A voice SDK error code: only the voice engine adapter (src/transport/voice-engine/**) may name one (map it to a protocol code or CallErrorFact there).',
       }],
     },
   },

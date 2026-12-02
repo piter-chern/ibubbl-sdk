@@ -19,7 +19,7 @@ const NAMED_CODE = new RegExp(`\\b([A-Z][A-Za-z]+) \\(${PROVIDER_CODE}\\)`, 'g')
 const KEYED_CODE = new RegExp(`(\\bcode"?\\s*[:=]\\s*)${PROVIDER_CODE}\\b`, 'gi')
 const PROVIDER_NAME = /twilio/gi
 
-/** The name keeps its case: Twilio → Voice, twilio → voice, TWILIO → VOICE. */
+/** The provider's name keeps its case: Name → Voice, name → voice, NAME → VOICE. */
 function voiceFor(word: string): string {
   if (word === word.toUpperCase()) return 'VOICE'
   return word.startsWith(word.charAt(0).toUpperCase()) ? 'Voice' : 'voice'

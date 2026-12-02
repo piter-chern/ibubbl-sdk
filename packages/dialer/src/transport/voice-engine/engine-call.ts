@@ -1,4 +1,4 @@
-// A Twilio Call as an iBubbl VoiceCallHandle. Twilio's events are passed on
+// An SDK Call as an iBubbl VoiceCallHandle. The SDK's events are passed on
 // one for one (duplicates included: the call state machine absorbs them),
 // with two translations:
 //   - a HANGUP that carries an error emits 'error' and then 'disconnect' in
@@ -11,23 +11,23 @@
 //     31401/31402 (call.js accept → getUserMedia catch). So a disconnect waits
 //     one microtask: an error in the same task becomes its cause.
 //   - an error NOT followed by a disconnect in the same task is reported once
-//     the emit is over, with `closed` = whether Twilio closed the call
+//     the emit is over, with `closed` = whether the SDK closed the call
 //     (afterCallError: 'end' vs give-up vs an answered call that goes on).
 //   - an ignored call's media is never "released": closing its media handler
-//     would play Twilio's disconnect sound (call.js mediaHandler.onclose).
-// Twilio codes become protocol codes here; nothing Twilio leaves this file.
+//     would play the SDK's disconnect sound (call.js mediaHandler.onclose).
+// SDK codes become protocol codes here; nothing SDK-specific leaves this file.
 
 import { warningName } from '@ibubbl/dialer-protocol'
 import type { DialerErrorCode } from '@ibubbl/dialer-protocol'
 import type { DisconnectCause, TransportCallEvent, TransportCallStatus, VoiceCallHandle } from '../voice-transport.js'
 import type { Log } from '../../log/logger.js'
-import { isCallOutcomeCode, mapTwilioError } from './twilio-errors.js'
-import { releaseSilentlyClosedCall } from './twilio-internals.js'
+import { isCallOutcomeCode, mapEngineError } from './engine-errors.js'
+import { releaseSilentlyClosedCall } from './engine-internals.js'
 
 type Listener = (...args: unknown[]) => void
 
-/** The slice of a Twilio Call the adapter uses (the real SDK's Call fits it). */
-export type TwilioCallLike = {
+/** The slice of an SDK Call the adapter uses (the real SDK's Call fits it). */
+export type EngineCallLike = {
   on(event: string, listener: Listener): unknown
   removeListener(event: string, listener: Listener): unknown
   accept(): void
@@ -40,8 +40,8 @@ export type TwilioCallLike = {
   readonly customParameters?: { get(key: string): string | undefined } | null
 }
 
-/** The slice of a Twilio AudioHelper the adapter uses. */
-export type TwilioAudioHelperLike = {
+/** The slice of an SDK AudioHelper the adapter uses. */
+export type EngineAudioHelperLike = {
   incoming(enable?: boolean): boolean
   readonly isOutputSelectionSupported: boolean
   setInputDevice(deviceId: string): Promise<void>
@@ -49,22 +49,22 @@ export type TwilioAudioHelperLike = {
   readonly speakerDevices: { set(deviceIdOrIds: string | string[]): Promise<void>; get(): Set<{ deviceId: string }> }
 }
 
-/** The slice of a Twilio Device the adapter uses. */
-export type TwilioDeviceLike = {
+/** The slice of an SDK Device the adapter uses. */
+export type EngineDeviceLike = {
   on(event: string, listener: Listener): unknown
   removeListener(event: string, listener: Listener): unknown
   register(): Promise<void>
   unregister(): Promise<void>
   updateToken(token: string): void
-  connect(options: { params: Record<string, string> }): Promise<TwilioCallLike>
+  connect(options: { params: Record<string, string> }): Promise<EngineCallLike>
   destroy(): void
   readonly state: string
-  readonly audio: TwilioAudioHelperLike | null
+  readonly audio: EngineAudioHelperLike | null
 }
 
 /** The slice of the SDK module the adapter uses. */
-export type TwilioSdkLike = {
-  Device: (new (token: string, options: Record<string, unknown>) => TwilioDeviceLike) & {
+export type EngineSdkLike = {
+  Device: (new (token: string, options: Record<string, unknown>) => EngineDeviceLike) & {
     readonly audioContext?: AudioContextLike | undefined
     /** Private in 2.18.3 (tripwire): creates the shared AudioContext if needed. */
     readonly _getOrCreateAudioContext?: (() => AudioContextLike | undefined) | undefined
@@ -86,7 +86,7 @@ const STATUS: Readonly<Record<string, TransportCallStatus>> = {
 }
 
 /** The backend's calls.id (its <Parameter name="callId">), or null. Never throws. */
-export function readCallId(call: TwilioCallLike): string | null {
+export function readCallId(call: EngineCallLike): string | null {
   try {
     const v = call.customParameters?.get('callId')
     return typeof v === 'string' && v ? v : null
@@ -101,12 +101,12 @@ export const codeOf = (err: unknown): number | null => {
   return typeof c === 'number' ? c : null
 }
 
-/** One Twilio call behind the VoiceCallHandle interface. */
-export class TwilioCallHandle implements VoiceCallHandle {
+/** One SDK call behind the VoiceCallHandle interface. */
+export class EngineCallHandle implements VoiceCallHandle {
   readonly direction: 'inbound' | 'outbound'
   readonly remoteNumber: string
   readonly callId: string | null
-  #call: TwilioCallLike | null = null
+  #call: EngineCallLike | null = null
   readonly #listeners = new Set<(event: TransportCallEvent) => void>()
   readonly #detach: (() => void)[] = []
   #opened = false
@@ -127,24 +127,24 @@ export class TwilioCallHandle implements VoiceCallHandle {
     this.#log = log
   }
 
-  /** An inbound Twilio call. */
-  static incoming(call: TwilioCallLike, log: Log | null = null): TwilioCallHandle {
+  /** An inbound SDK call. */
+  static incoming(call: EngineCallLike, log: Log | null = null): EngineCallHandle {
     const callId = readCallId(call)
     const from = call.parameters?.['From'] ?? ''
-    const handle = new TwilioCallHandle('inbound', from, callId, log)
+    const handle = new EngineCallHandle('inbound', from, callId, log)
     handle.#attach(call)
     return handle
   }
 
-  /** An outbound call that Twilio is still creating. */
-  static outgoing(pending: Promise<TwilioCallLike>, to: string, log: Log | null = null): TwilioCallHandle {
-    const handle = new TwilioCallHandle('outbound', to, null, log)
+  /** An outbound call that the SDK is still creating. */
+  static outgoing(pending: Promise<EngineCallLike>, to: string, log: Log | null = null): EngineCallHandle {
+    const handle = new EngineCallHandle('outbound', to, null, log)
     pending.then((call) => {
       handle.#attach(call)
       if (handle.#wantDisconnect) call.disconnect()
     }, (err: unknown) => {
       handle.#ended = true
-      handle.#emit({ type: 'error', code: mapTwilioError(codeOf(err)), closed: true })
+      handle.#emit({ type: 'error', code: mapEngineError(codeOf(err)), closed: true })
     })
     return handle
   }
@@ -154,15 +154,15 @@ export class TwilioCallHandle implements VoiceCallHandle {
       try {
         l(event)
       } catch {
-        // never throw inside Twilio's emit
+        // never throw inside the SDK's emit
       }
     }
   }
 
-  #attach(call: TwilioCallLike) {
+  #attach(call: EngineCallLike) {
     this.#call = call
     const on = (event: string, fn: Listener) => {
-      // While a disconnect waits its microtask, Twilio has closed the call: anything but its
+      // While a disconnect waits its microtask, the SDK has closed the call: anything but its
       // error (the getUserMedia order) is stale and dropped here, before the machine sees it.
       const guarded: Listener = (...args) => {
         if (this.#pendingDisconnect && event !== 'error' && event !== 'disconnect') return
@@ -206,13 +206,13 @@ export class TwilioCallHandle implements VoiceCallHandle {
     on('disconnect', () => this.#onDisconnect())
   }
 
-  /** A Twilio error on this call (from the call itself, or call-scoped from the Device). */
+  /** An SDK error on this call (from the call itself, or call-scoped from the Device). */
   #onError(code: number | null): void {
-    // The raw Twilio code never leaves the adapter: logs and events see the mapped protocol code.
-    this.#log?.debug('transport.event', { event: 'call-error', code: mapTwilioError(code) })
+    // The raw SDK code never leaves the adapter: logs and events see the mapped protocol code.
+    this.#log?.debug('transport.event', { event: 'call-error', code: mapEngineError(code) })
     // After a disconnect in this same task (getUserMedia failed): the error is the close's cause.
     if (this.#pendingDisconnect) {
-      if (this.#pendingDisconnect.cause !== 'failed') this.#pendingDisconnect = { cause: 'failed', code: mapTwilioError(code) }
+      if (this.#pendingDisconnect.cause !== 'failed') this.#pendingDisconnect = { cause: 'failed', code: mapEngineError(code) }
       return
     }
     {
@@ -222,7 +222,7 @@ export class TwilioCallHandle implements VoiceCallHandle {
         if (this.#pendingError !== pending) return
         this.#pendingError = null
         if (this.#ended) return
-        this.#emit({ type: 'error', code: mapTwilioError(pending.code), closed: this.status() === 'closed' })
+        this.#emit({ type: 'error', code: mapEngineError(pending.code), closed: this.status() === 'closed' })
       })
     }
   }
@@ -244,7 +244,7 @@ export class TwilioCallHandle implements VoiceCallHandle {
         cause = pending.code === 31486 ? 'busy' : 'no_answer'
       } else {
         cause = 'failed'
-        code = mapTwilioError(pending.code)
+        code = mapEngineError(pending.code)
       }
     }
     const held: { cause: DisconnectCause; code?: DialerErrorCode } = code ? { cause, code } : { cause }
@@ -273,7 +273,7 @@ export class TwilioCallHandle implements VoiceCallHandle {
     try {
       this.#call?.accept()
     } catch {
-      // Twilio refused: its 'error' event says why
+      // The SDK refused: its 'error' event says why
     }
   }
 

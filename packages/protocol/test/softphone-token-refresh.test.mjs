@@ -109,5 +109,5 @@ test('schedule: every retry lands before the old token expires', () => {
   assert.equal(TOKEN_REFRESH_LEAD_MS, 60_000)
 })
 
-// (The dead-token codes test moved to @ibubbl/dialer's Twilio error table:
-// packages/dialer/src/transport/twilio/twilio-errors.test.ts.)
+// (The dead-token codes test moved to @ibubbl/dialer's voice engine error table:
+// packages/dialer/src/transport/voice-engine/engine.test.ts.)
