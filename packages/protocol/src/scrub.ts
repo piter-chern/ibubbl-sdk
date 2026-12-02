@@ -213,7 +213,8 @@ export function createLogForwarder({
 
 type LogMethod = (...args: unknown[]) => void
 
-/** The part of a loglevel logger this uses. */
+/** The part of a loglevel logger this uses.
+ *  @internal Used by `@ibubbl/dialer`'s voice engine adapter only; left out of the public reference. */
 export type LoglevelLike = {
   methodFactory: (methodName: string, level: unknown, loggerName: unknown) => LogMethod
   rebuild?: () => void
@@ -226,7 +227,8 @@ type Installed = { forward: LogForwarder['forward'] }
  *  after the original console call. Re-installing only swaps the target.
  *  Rebuilds with loglevel's rebuild(): never setLevel(), which would write
  *  the level to the page's storage. true when installed and active. Never
- *  throws. */
+ *  throws.
+ *  @internal Used by `@ibubbl/dialer`'s voice engine adapter only; left out of the public reference. */
 export function installLoglevelForwarding(logger: unknown, forward: LogForwarder['forward']): boolean {
   try {
     const target = logger as (LoglevelLike & { [INSTALLED]?: Installed }) | null
