@@ -88,8 +88,10 @@ module.exports = {
     forbid('no-log-in-state-platform', 'state/ and platform/ never log.', { path: [STATE, PLATFORM] }, { path: LOG }),
 
     // ---- packages -----------------------------------------------------------------------------
+    // Its tsup.config.ts is build tooling, never shipped: it may use node:fs/node:path (the
+    // sourcemap strip, audit L22) like the other packages' configs.
     forbid('protocol-no-deps', '@ibubbl/dialer-protocol has no runtime dependencies at all.',
-      { path: PROTOCOL, pathNot: [TESTS] }, { pathNot: [PROTOCOL] }),
+      { path: PROTOCOL, pathNot: [TESTS, '(^|/)tsup\\.config\\.ts$'] }, { pathNot: [PROTOCOL] }),
     forbid('dialer-not-other-packages', '@ibubbl/dialer never imports the react or server packages.',
       { path: DIALER_PKG }, { path: [REACT_PKG, SERVER_PKG] }),
     forbid('react-entry-only', '@ibubbl/dialer-react imports only the @ibubbl/dialer package entry.',
