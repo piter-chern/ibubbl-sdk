@@ -1,5 +1,11 @@
 # @ibubbl/dialer-protocol
 
+## 0.2.6
+
+### Patch Changes
+
+- Source maps no longer embed the original source (`sourcesContent`), like `@ibubbl/dialer`'s. They still map stack traces to file and line.
+
 ## 0.2.5
 
 ### Patch Changes

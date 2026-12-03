@@ -1,5 +1,12 @@
 # @ibubbl/dialer-react
 
+## 0.2.6
+
+### Patch Changes
+
+- Source maps no longer embed the original source (`sourcesContent`), like `@ibubbl/dialer`'s. They still map stack traces to file and line.
+- Released with `@ibubbl/dialer` 0.2.6 (peer `^0.2.6`): upgrade both together.
+
 ## 0.2.5
 
 ### Patch Changes

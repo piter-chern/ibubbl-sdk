@@ -12,8 +12,8 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@ibubbl/dialer": "0.2.5",
-    "@ibubbl/dialer-react": "0.2.5",
+    "@ibubbl/dialer": "0.2.6",
+    "@ibubbl/dialer-react": "0.2.6",
     "react": "19.2.4",
     "react-dom": "19.2.4"
   },
