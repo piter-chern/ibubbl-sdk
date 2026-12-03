@@ -1,11 +1,14 @@
 // npm run check:pack — for every workspace package: publint, attw on the
-// packed tarball, npm pack --dry-run, and that the package can be published
-// at all (not private, and named in the publish workflow). Runs after
+// packed tarball, npm pack --dry-run, that the package can be published
+// at all (not private, and named in the publish workflow), and what the
+// tarball contains (scripts/pack-contents.mjs: no source in source maps, no
+// provider strings outside the voice engine adapter). Runs after
 // `npm run build`.
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { checkPackedFiles } from './pack-contents.mjs'
 
 const root = new URL('..', import.meta.url).pathname
 const { workspaces } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
@@ -60,6 +63,12 @@ for (const ws of workspaces.filter((w) => w.startsWith('packages/'))) {
     const packed = JSON.parse(execFileSync('tar', ['-xOzf', join(out, file), 'package/package.json'], { encoding: 'utf8' }))
     checkPublishable(name, packed)
     checkPeers(name, packed)
+    // The published files themselves: unpack the tarball and scan every file.
+    const unpacked = join(out, 'unpacked')
+    mkdirSync(unpacked)
+    execFileSync('tar', ['-xzf', join(out, file), '-C', unpacked])
+    const problems = checkPackedFiles(name, join(unpacked, 'package'))
+    if (problems.length > 0) throw new Error(`the tarball's contents:\n  ${problems.join('\n  ')}`)
     if (!published.has(ws)) {
       throw new Error(`${name}: .github/workflows/publish.yml never publishes ${ws} (no --workspace ${ws} on its npm publish line)`)
     }

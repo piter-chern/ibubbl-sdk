@@ -81,7 +81,9 @@ fakes in `test/fakes/`.
 (dependency-cruiser); `npm test` (vitest, all packages, with coverage);
 `npm run build` (tsup); `npm run check:pack` (publint + attw +
 `npm pack --dry-run`, and fails if a packed `package.json` is `private` or a
-package is missing from `publish.yml`'s `npm publish` line); `npm run test:dts` (emitted `.d.ts` + build-output
+package is missing from `publish.yml`'s `npm publish` line, or if an unpacked tarball has a
+`.map` with `sourcesContent`, an inline `data:` map, or a provider string outside
+`scripts/pack-contents.mjs`'s exact, counted allowlist); `npm run test:dts` (emitted `.d.ts` + build-output
 tests, run after `build`). Node ≥ 22.14, npm ≥ 11.5.1.
 
 ## State-machine rules
