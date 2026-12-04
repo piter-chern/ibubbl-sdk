@@ -5,8 +5,7 @@
   "entryPoints": [
     "packages/dialer",
     "packages/dialer-react",
-    "packages/dialer-server",
-    "packages/protocol"
+    "packages/dialer-server"
   ],
   "packageOptions": {
     "entryPoints": [

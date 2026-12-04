@@ -84,7 +84,10 @@ fakes in `test/fakes/`.
 package is missing from `publish.yml`'s `npm publish` line, or if an unpacked tarball has a
 `.map` with `sourcesContent`, an inline `data:` map, or a provider string outside
 `scripts/pack-contents.mjs`'s exact, counted allowlist); `npm run test:dts` (emitted `.d.ts` + build-output
-tests, run after `build`). Node ≥ 22.14, npm ≥ 11.5.1.
+tests, run after `build`); `npm run docs` (TypeDoc → Mintlify pages, without the
+internal `@ibubbl/dialer-protocol`); `npm run check:doc-leaks` (after `build` and
+`docs`: no ticket `#nnn`, plan `§`, migration, `/embed/` route or provider name in
+the `.d.ts` files, the generated reference or the READMEs). Node ≥ 22.14, npm ≥ 11.5.1.
 
 ## State-machine rules
 

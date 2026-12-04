@@ -39,6 +39,9 @@ jobs:
       - run: npm run examples
       # The API reference (TypeDoc → markdown → Mintlify pages): any TypeDoc warning fails the job.
       - run: npm run docs
+      # No ticket, plan, migration, internal route or provider name in the built .d.ts
+      # files, the generated reference or the READMEs.
+      - run: npm run check:doc-leaks
 
   # @ibubbl/dialer-react declares react ^18 || ^19; the workspace tests on 19.
   # This job runs the same React tests on 18.3 (installed over 19, not saved).
