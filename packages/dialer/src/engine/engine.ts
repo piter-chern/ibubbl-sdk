@@ -71,7 +71,9 @@ export type DialerEngineEvent =
 
 /** What the engine tells the API. */
 export type EngineEvent =
-  | { readonly target: 'dialer'; readonly event: DialerEngineEvent }
+  /** error: the backend's refusal behind the dialer's `error`/`tokenRefreshFailed` (a token request iBubbl
+   *  refused, or the failed microphone at start); null for every other event and for errors with no such answer. */
+  | { readonly target: 'dialer'; readonly event: DialerEngineEvent; readonly error: EngineErrorData | null }
   /** error: the backend's refusal behind a call's `error`/`closed` event (its sentence, status and
    *  detail, the same as the rejection of call()); null for errors that have no backend answer. */
   | { readonly target: 'call'; readonly callRef: string; readonly event: CallPublicEvent; readonly durationS: number | null; readonly error: EngineErrorData | null }
@@ -175,7 +177,9 @@ const asBackend = (err: unknown): BackendError =>
 const wireTarget = (t: EndTargetRef): EndTarget => ('callId' in t ? { call_id: t.callId } : { attempt_id: t.attemptId })
 
 type CallEntry = { model: CallModel; handle: VoiceCallHandle | null }
-type Job = { kind: 'call'; callRef: string; event: CallEvent } | { kind: 'dialer'; event: DialerEvent }
+/** A dialer job may carry the failure behind its event (a token refusal, the failed microphone), so the
+ *  error events it emits report that failure and no other, even when the job was queued. */
+type Job = { kind: 'call'; callRef: string; event: CallEvent } | { kind: 'dialer'; event: DialerEvent; failure?: BackendError }
 type Waiter = { resolve: () => void; reject: (e: EngineFailure) => void }
 
 /** Builds the engine. Nothing is started until start(). */
@@ -341,8 +345,8 @@ export function createEngineCore(deps: EngineDeps): Engine {
     return dispatch({ kind: 'call', callRef, event })
   }
 
-  function dispatchDialer(event: DialerEvent): TransitionOutcome | null {
-    return dispatch({ kind: 'dialer', event })
+  function dispatchDialer(event: DialerEvent, failure?: BackendError): TransitionOutcome | null {
+    return dispatch(failure ? { kind: 'dialer', event, failure } : { kind: 'dialer', event })
   }
 
   function run(job: Job): TransitionOutcome {
@@ -354,7 +358,12 @@ export function createEngineCore(deps: EngineDeps): Engine {
       }
       const before = dialer.status
       dialer = r.state
-      for (const e of r.effects) executor.execute(e)
+      emitFailure = job.failure ?? null
+      try {
+        for (const e of r.effects) executor.execute(e)
+      } finally {
+        emitFailure = null
+      }
       if (before !== dialer.status) onDialerStatus(before)
       return 'applied'
     }
@@ -443,7 +452,7 @@ export function createEngineCore(deps: EngineDeps): Engine {
   }
 
   function emitDialer(event: DialerEngineEvent) {
-    outbox.push({ target: 'dialer', event })
+    outbox.push({ target: 'dialer', event, error: null })
   }
 
   function publishOutsideDrain() {
@@ -503,7 +512,7 @@ export function createEngineCore(deps: EngineDeps): Engine {
         return
       case 'failed':
         lastFailure = e.error
-        dispatchDialer({ type: 'refreshFailed', error: errorInfo(e.error.code), fatal: e.fatal, retryInMs: e.retryInMs, callLive: hasLiveCall() })
+        dispatchDialer({ type: 'refreshFailed', error: errorInfo(e.error.code), fatal: e.fatal, retryInMs: e.retryInMs, callLive: hasLiveCall() }, e.error)
         return
       case 'sessionMismatch':
         emitDialer({ name: 'warning', warning: 'session_mismatch' })
@@ -518,6 +527,8 @@ export function createEngineCore(deps: EngineDeps): Engine {
     }
   }
   let lastFailure: BackendError | null = null
+  /** The failure of the dialer job whose effects are running (see Job); null outside one. */
+  let emitFailure: BackendError | null = null
 
   function setAllowance(next: CallAllowance) {
     allowance = next
@@ -846,7 +857,11 @@ export function createEngineCore(deps: EngineDeps): Engine {
     },
     'emit': (e) => {
       if (e.target === 'dialer') {
-        outbox.push({ target: 'dialer', event: e.event })
+        // A token refusal (or the failed microphone): its error events carry the backend's sentence, status,
+        // request id and detail, the same as the rejection of call(). Only this job's failure, never an older one.
+        const ev = e.event
+        const failed = (ev.name === 'error' || ev.name === 'tokenRefreshFailed') && emitFailure && emitFailure.code === ev.error.code ? emitFailure : null
+        outbox.push({ target: 'dialer', event: ev, error: failed ? engineError(failed) : null })
         return
       }
       const m = calls.get(e.callRef)?.model ?? recent.get(e.callRef)
@@ -904,7 +919,7 @@ export function createEngineCore(deps: EngineDeps): Engine {
       if (!mic.ok) {
         const err = engineError('microphone_unavailable', `The microphone could not be used (${mic.detail}).`)
         lastFailure = new BackendError('microphone_unavailable', err.message)
-        dispatchDialer({ type: 'startFailed', error: errorInfo('microphone_unavailable') })
+        dispatchDialer({ type: 'startFailed', error: errorInfo('microphone_unavailable') }, lastFailure)
         ready.catch(() => {})
         throw engineError('microphone_unavailable', err.message, { detail: mic.detail })
       }

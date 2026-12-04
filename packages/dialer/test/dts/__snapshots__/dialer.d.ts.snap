@@ -1,5 +1,5 @@
-import { CallDirection, CallState, CloseReason, DialerErrorInfo, DialerLine, CallAllowance, DialerErrorCode, TokenRequestReason, MintTokenResponse } from '@ibubbl/dialer-protocol';
-export { AllowanceCounter, AllowanceLine, AllowanceLineState, CallAllowance, CallDirection, CallState, CloseReason, DIALER_ERRORS, DialerErrorCode, DialerErrorInfo, DialerLine, TokenRequestReason } from '@ibubbl/dialer-protocol';
+import { CallDirection, CallState, CloseReason, DialerErrorInfo, CallWarningName, DialerLine, CallAllowance, DialerWarningName, DialerErrorCode, TokenRequestReason, MintTokenResponse } from '@ibubbl/dialer-protocol';
+export { AllowanceCounter, AllowanceLine, AllowanceLineState, CALL_WARNINGS, CallAllowance, CallDirection, CallState, CallWarningName, CloseReason, DIALER_ERRORS, DIALER_WARNINGS, DialerErrorCode, DialerErrorInfo, DialerLine, DialerWarningName, TokenRequestReason, WarningInfo } from '@ibubbl/dialer-protocol';
 
 /**
  * Log levels, most severe first.
@@ -77,8 +77,8 @@ type CallSnapshot = {
     readonly muted: boolean;
     /** Always true for a call in this dialer: it is the owner. */
     readonly ownedHere: boolean;
-    /** Warnings raised and not yet cleared. */
-    readonly warnings: readonly string[];
+    /** Warnings raised and not yet cleared; every name, its meaning and a suggested UI are in `CALL_WARNINGS`. */
+    readonly warnings: readonly (CallWarningName | (string & {}))[];
 };
 /** A live call of the same user, possibly in another tab. */
 type LiveCall = {
@@ -104,7 +104,8 @@ type DialerSnapshot = {
     /** Inbound calls ringing here. */
     readonly incomingCalls: readonly CallSnapshot[];
     readonly liveCalls: readonly LiveCall[];
-    readonly warnings: readonly string[];
+    /** Dialer warnings raised and not yet cleared; every name, its meaning and a suggested UI are in `DIALER_WARNINGS`. */
+    readonly warnings: readonly (DialerWarningName | (string & {}))[];
     /**
      * Late or duplicate events the SDK ignored (debug counter).
      *
@@ -237,25 +238,6 @@ declare class AudioBlockedError extends DialerError {
     constructor(message?: string);
 }
 
-/** One warning: its name, what it means, and what to show. */
-type WarningInfo<N extends string = string> = {
-    readonly name: N;
-    readonly meaning: string;
-    readonly ui: string;
-};
-/**
- * Every call warning. The network and audio quality ones come from the voice
- * engine's own call monitoring (it raises and clears them); the last three are
- * the SDK's.
- */
-declare const CALL_WARNINGS: readonly [WarningInfo<"high-rtt">, WarningInfo<"low-mos">, WarningInfo<"high-jitter">, WarningInfo<"high-packet-loss">, WarningInfo<"high-packets-lost-fraction">, WarningInfo<"low-bytes-received">, WarningInfo<"low-bytes-sent">, WarningInfo<"constant-audio-input-level">, WarningInfo<"ice-connectivity-lost">, WarningInfo<"no_audio">, WarningInfo<"input_device_lost">, WarningInfo<"output_device_lost">];
-/** Every dialer warning. */
-declare const DIALER_WARNINGS: readonly [WarningInfo<"registration_lost">, WarningInfo<"offline">, WarningInfo<"audio_blocked">, WarningInfo<"session_mismatch">, WarningInfo<"input_device_lost">, WarningInfo<"output_device_lost">, WarningInfo<"destroy_while_ringing">];
-/** A call warning's name. */
-type CallWarningName = (typeof CALL_WARNINGS)[number]['name'];
-/** A dialer warning's name. */
-type DialerWarningName = (typeof DIALER_WARNINGS)[number]['name'];
-
 /** How a call ended. */
 type CallClosedInfo = {
     /** The one close reason. `busy`: the callee was busy, or the call was refused as busy before it rang (e.g. a concurrent-call cap); the SDK can't tell these apart, and iBubbl's call record may then say `failed`. */
@@ -309,8 +291,8 @@ declare class Call {
     get ownedHere(): boolean;
     /** Whether the microphone is muted. */
     get muted(): boolean;
-    /** Warnings raised and not yet cleared. */
-    get warnings(): readonly string[];
+    /** Warnings raised and not yet cleared; every name, its meaning and a suggested UI are in `CALL_WARNINGS`. */
+    get warnings(): readonly (CallWarningName | (string & {}))[];
     /** This call's snapshot (the same object until something changes). */
     getSnapshot(): CallSnapshot;
     /**
@@ -343,7 +325,11 @@ declare class Call {
      * call.on('mute', (muted) => { muteButton.textContent = muted ? 'Unmute' : 'Mute' })
      */
     mute(muted?: boolean): void;
-    /** Sends DTMF digits (0-9, *, #, w for a pause). Only while the call is open. */
+    /**
+     * Sends DTMF digits (0-9, *, #, w for a pause). Only while the call is open.
+     * Throws `invalid_state` (nothing is sent) unless `digits` is 1–32 of
+     * 0-9 * # w, or when the call isn't open.
+     */
     sendDigits(digits: string): void;
     /** Adds a listener; returns a function that removes it. */
     on<K extends keyof CallEvents>(event: K, listener: (...args: CallEvents[K]) => void): () => void;
@@ -546,5 +532,5 @@ declare class Dialer {
     off<K extends keyof DialerEvents>(event: K, listener: (...args: DialerEvents[K]) => void): void;
 }
 
-export { AudioBlockedError, CALL_WARNINGS, Call, CallLimitReachedError, CallOwnedElsewhereError, DIALER_WARNINGS, Dialer, DialerError, RateLimitedError };
-export type { AudioDevice, AudioDevices, AudioInfo, CallClosedInfo, CallEvents, CallOptions, CallSnapshot, CallWarningName, ConversationLine, DialerEvents, DialerLogEntry, DialerLogLevel, DialerLogger, DialerOptions, DialerSnapshot, DialerStatus, DialerWarningName, LimitReachedInfo, LineCandidate, LinePreview, LiveCall, PreviewLine, TokenRefreshFailedInfo, TokenRequest, TokenResponse, WarningInfo };
+export { AudioBlockedError, Call, CallLimitReachedError, CallOwnedElsewhereError, Dialer, DialerError, RateLimitedError };
+export type { AudioDevice, AudioDevices, AudioInfo, CallClosedInfo, CallEvents, CallOptions, CallSnapshot, ConversationLine, DialerEvents, DialerLogEntry, DialerLogLevel, DialerLogger, DialerOptions, DialerSnapshot, DialerStatus, LimitReachedInfo, LineCandidate, LinePreview, LiveCall, PreviewLine, TokenRefreshFailedInfo, TokenRequest, TokenResponse };

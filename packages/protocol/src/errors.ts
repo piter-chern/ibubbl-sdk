@@ -55,7 +55,7 @@ export const DIALER_ERRORS = {
   line_not_allowed: { retryable: false },
   /** The conversation's line can't place calls now; pick another line. */
   line_unusable: { retryable: false },
-  /** The command doesn't fit the current state (e.g. accept() on a closed call). */
+  /** The command doesn't fit the current state, or an argument is invalid (e.g. accept() on a closed call, sendDigits('abc')). */
   invalid_state: { retryable: false },
   /** The token or session belongs to a different session than the live one. */
   session_mismatch: { retryable: false },

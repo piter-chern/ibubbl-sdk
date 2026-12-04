@@ -83,8 +83,15 @@ describe('Dialer input validation and getters', () => {
     expect(() => call.mute(true)).toThrow(expect.objectContaining({ code: 'invalid_state' }))
     expect(() => call.accept()).toThrow(expect.objectContaining({ code: 'invalid_state' }))
     h.transport.lastCall().emit({ type: 'accepted' })
+    // a bad digit string is the app's mistake, not iBubbl's refusal: invalid_state, and nothing is sent
+    for (const bad of ['abc', '', '1'.repeat(33), 12 as never] as string[]) {
+      expect(() => call.sendDigits(bad), JSON.stringify(bad)).toThrow(expect.objectContaining({ code: 'invalid_state' }))
+    }
+    expect(h.transport.lastCall().commands.filter((c) => c.startsWith('digits:'))).toEqual([])
     call.sendDigits('1#')
+    call.sendDigits('9'.repeat(32))
     expect(h.transport.lastCall().commands).toContain('digits:1#')
+    expect(h.transport.lastCall().commands).toContain(`digits:${'9'.repeat(32)}`)
     expect([call.direction, call.lineId, call.contactName, call.muted, call.ownedHere, call.warnings, call.closeReason]).toEqual(['outbound', 'line_2', 'Dana Contact', false, true, [], null])
     expect(call.getSnapshot()).toBe(call.getSnapshot())
     call.hangup()

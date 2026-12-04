@@ -265,7 +265,7 @@ declare const DIALER_ERRORS: {
     readonly line_unusable: {
         readonly retryable: false;
     };
-    /** The command doesn't fit the current state (e.g. accept() on a closed call). */
+    /** The command doesn't fit the current state, or an argument is invalid (e.g. accept() on a closed call, sendDigits('abc')). */
     readonly invalid_state: {
         readonly retryable: false;
     };
@@ -617,6 +617,25 @@ type CallTracker = {
 /** A call tracker posting through `post`. */
 declare function createCallTracker({ post, now, newRef, defer, classifyError }: CallTrackerDeps): CallTracker;
 
+/** One warning: its name, what it means, and what to show. */
+type WarningInfo<N extends string = string> = {
+    readonly name: N;
+    readonly meaning: string;
+    readonly ui: string;
+};
+/**
+ * Every call warning. The network and audio quality ones come from the voice
+ * engine's own call monitoring (it raises and clears them); the last three are
+ * the SDK's.
+ */
+declare const CALL_WARNINGS: readonly [WarningInfo<"high-rtt">, WarningInfo<"low-mos">, WarningInfo<"high-jitter">, WarningInfo<"high-packet-loss">, WarningInfo<"high-packets-lost-fraction">, WarningInfo<"low-bytes-received">, WarningInfo<"low-bytes-sent">, WarningInfo<"constant-audio-input-level">, WarningInfo<"ice-connectivity-lost">, WarningInfo<"no_audio">, WarningInfo<"input_device_lost">, WarningInfo<"output_device_lost">];
+/** Every dialer warning. */
+declare const DIALER_WARNINGS: readonly [WarningInfo<"registration_lost">, WarningInfo<"offline">, WarningInfo<"audio_blocked">, WarningInfo<"session_mismatch">, WarningInfo<"input_device_lost">, WarningInfo<"output_device_lost">, WarningInfo<"destroy_while_ringing">];
+/** A call warning's name. */
+type CallWarningName = (typeof CALL_WARNINGS)[number]['name'];
+/** A dialer warning's name. */
+type DialerWarningName = (typeof DIALER_WARNINGS)[number]['name'];
+
 /** One line the session may call from. */
 type DialerLine = {
     id: string;
@@ -676,5 +695,5 @@ type TokenRequestReason = 'start' | 'refresh' | 'call_limit' | 'restart' | 'reco
  *  what the app's server handed it). */
 declare function isMintTokenResponse(value: unknown): value is MintTokenResponse;
 
-export { ANSWERED_RETRY_MS, CALL_DETAILS_RETRY_MS, CALL_SIGNALING_HOLD_MS, CLOSE_REASONS, DIALER_ERRORS, END_RETRY_DELAYS_MS, ERROR_THROTTLE_MS, JITTER_RATIO, LOG_MAX_CHARS, LOG_MAX_PER_WINDOW, LOG_WINDOW_MS, PROTOCOL_VERSION, RATE_LIMIT_WAIT_MS, REDACTED, REREGISTER_DELAY_MS, RING_OUTCOME_DEADLINE_MS, RING_OUTCOME_RETRY_MS, SENSITIVE_KEY, SLOW_LANE_MS, TOKEN_REFRESH_LEAD_MS, TOKEN_RETRY_DELAYS_MS, afterCallError, allowanceMessage, allowanceSummary, callLimitRetryMs, closeReason, connectionMessage, createCallTracker, createErrorThrottle, createLogForwarder, createTokenRenewal, deviceConnectionState, errorForApi, errorInfo, errorMessage, formatLogArgs, helloMessage, isDialerErrorCode, isMintTokenResponse, isoAt, jittered, maskPhone, maskPhoneNumbers, microphoneDetail, microphoneMessage, newCallRef, normalizeDialInput, readAllowance, readDialRequest, refreshTokenWithRetry, scheduledDelay, scrubLogText, scrubText, warningName };
-export type { AllowanceCounter, AllowanceLine, AllowanceLineState, CallAllowance, CallDirection, CallErrorCause, CallErrorFact, CallInfo, CallLike, CallState, CallStateMessage, CallTracker, CallTrackerDeps, CloseFacts, CloseReason, DeviceConnectionState, DialerAllowanceMessage, DialerErrorCode, DialerErrorInfo, DialerErrorMessage, DialerLine, DialerLogMessage, ErrorExtras, ErrorSource, ErrorThrottle, LogForwarder, LogLevel, MicrophoneDetail, MintTokenRequest, MintTokenResponse, NetworkState, Protocol2Message, RingOutcome, ThrottledError, TokenHealth, TokenRefreshDeps, TokenRenewal, TokenRenewalDeps, TokenRequestReason };
+export { ANSWERED_RETRY_MS, CALL_DETAILS_RETRY_MS, CALL_SIGNALING_HOLD_MS, CALL_WARNINGS, CLOSE_REASONS, DIALER_ERRORS, DIALER_WARNINGS, END_RETRY_DELAYS_MS, ERROR_THROTTLE_MS, JITTER_RATIO, LOG_MAX_CHARS, LOG_MAX_PER_WINDOW, LOG_WINDOW_MS, PROTOCOL_VERSION, RATE_LIMIT_WAIT_MS, REDACTED, REREGISTER_DELAY_MS, RING_OUTCOME_DEADLINE_MS, RING_OUTCOME_RETRY_MS, SENSITIVE_KEY, SLOW_LANE_MS, TOKEN_REFRESH_LEAD_MS, TOKEN_RETRY_DELAYS_MS, afterCallError, allowanceMessage, allowanceSummary, callLimitRetryMs, closeReason, connectionMessage, createCallTracker, createErrorThrottle, createLogForwarder, createTokenRenewal, deviceConnectionState, errorForApi, errorInfo, errorMessage, formatLogArgs, helloMessage, isDialerErrorCode, isMintTokenResponse, isoAt, jittered, maskPhone, maskPhoneNumbers, microphoneDetail, microphoneMessage, newCallRef, normalizeDialInput, readAllowance, readDialRequest, refreshTokenWithRetry, scheduledDelay, scrubLogText, scrubText, warningName };
+export type { AllowanceCounter, AllowanceLine, AllowanceLineState, CallAllowance, CallDirection, CallErrorCause, CallErrorFact, CallInfo, CallLike, CallState, CallStateMessage, CallTracker, CallTrackerDeps, CallWarningName, CloseFacts, CloseReason, DeviceConnectionState, DialerAllowanceMessage, DialerErrorCode, DialerErrorInfo, DialerErrorMessage, DialerLine, DialerLogMessage, DialerWarningName, ErrorExtras, ErrorSource, ErrorThrottle, LogForwarder, LogLevel, MicrophoneDetail, MintTokenRequest, MintTokenResponse, NetworkState, Protocol2Message, RingOutcome, ThrottledError, TokenHealth, TokenRefreshDeps, TokenRenewal, TokenRenewalDeps, TokenRequestReason, WarningInfo };
