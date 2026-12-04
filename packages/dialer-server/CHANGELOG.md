@@ -1,5 +1,11 @@
 # @ibubbl/dialer-server
 
+## 0.2.8
+
+### Patch Changes
+
+- Released with `@ibubbl/dialer` 0.2.8; depends on `@ibubbl/dialer-protocol` 0.2.8. No code changes.
+
 ## 0.2.7
 
 ### Patch Changes

@@ -1,5 +1,12 @@
 # @ibubbl/dialer-protocol
 
+## 0.2.8
+
+### Patch Changes
+
+- Now holds the warning catalog (`CALL_WARNINGS`, `DIALER_WARNINGS`, `WarningInfo`, `CallWarningName`, `DialerWarningName`), so `@ibubbl/dialer`'s snapshot types can name the warnings. `@ibubbl/dialer` re-exports all five unchanged.
+- The `invalid_state` description also covers an invalid argument (e.g. `sendDigits('abc')`), which is how `@ibubbl/dialer` uses it.
+
 ## 0.2.7
 
 ### Patch Changes

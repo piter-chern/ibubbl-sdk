@@ -1,5 +1,11 @@
 # @ibubbl/dialer-react
 
+## 0.2.8
+
+### Patch Changes
+
+- Released with `@ibubbl/dialer` 0.2.8 (typed warning lists on the call and dialer snapshots `useCall()` / `useDialer()` return). Needs `@ibubbl/dialer` ^0.2.8. No code changes.
+
 ## 0.2.7
 
 ### Patch Changes
