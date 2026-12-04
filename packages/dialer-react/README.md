@@ -9,16 +9,23 @@ React 18 or 19.
 // main.tsx
 import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router'
+import type { TokenRequest, TokenResponse } from '@ibubbl/dialer'
 import { DialerProvider } from '@ibubbl/dialer-react'
+import { router } from './router'
 
-const tokenProvider = async ({ sessionId, reason }) => {
+const tokenProvider = async ({ sessionId, reason }: TokenRequest): Promise<TokenResponse> => {
   // Your server mints the token with your API key (see @ibubbl/dialer-server).
   const res = await fetch('/my-server/ibubbl-token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ sessionId, reason }),
   })
-  return res.json()
+  const body = await res.json().catch(() => null)
+  if (!res.ok) {
+    // Keep your server's { error: { code } }: it tells the SDK whether to retry.
+    throw Object.assign(new Error(body?.error?.message ?? `Token server: ${res.status}`), { code: body?.error?.code })
+  }
+  return body
 }
 
 createRoot(document.getElementById('root')!).render(
@@ -30,8 +37,8 @@ createRoot(document.getElementById('root')!).render(
 ```
 
 **Why the root:** the provider destroys its Dialer when it unmounts, and destroying a
-Dialer while a call rings drops that call from this page: other tabs and the dashboard keep
-ringing, but this page can no longer answer it, and a rep with no other tab open misses the
+Dialer while a call rings drops that call from this page: other tabs and the iBubbl dashboard
+keep ringing, but this page can no longer answer it, and a rep with no other tab open misses the
 call. The Dialer warns `destroy_while_ringing` (and writes one `console.warn`), but by then
 this page has lost the call. A route change in a single-page app never
 fires the browser's "leave page?" prompt, so mounting the provider inside a page or a
@@ -53,8 +60,8 @@ function Phone() {
   }
   return (
     <>
-      {incomingCalls.map((call, i) => (
-        <div key={i}>
+      {incomingCalls.map((call) => (
+        <div key={call.getSnapshot().ref}>
           {call.remoteNumber} <button onClick={() => call.accept()}>Answer</button>
           <button onClick={() => call.ignore()}>Ignore</button>
         </div>

@@ -19,7 +19,7 @@ app.post('/my-server/ibubbl-token', async (req, res) => {
   try {
     const token = await mintToken({
       line_ids: [process.env.IBUBBL_LINE_ID!],
-      external_user_id: req.user.id, // an opaque id, never an email
+      external_user_id: currentUserId(req), // your own auth: an opaque id, never an email
       allowed_origins: ['https://app.example.com'],
       // The page passes its sessionId back on every refresh: the session is reused.
       ...(req.body.sessionId ? { session_id: req.body.sessionId } : {}),
@@ -39,10 +39,17 @@ app.post('/my-server/ibubbl-token', async (req, res) => {
 ```
 
 `mintToken()` never retries by itself (the browser SDK retries its `tokenProvider` with
-backoff). It rejects with an `IbubblApiError` carrying the backend's code: `unauthorized`,
-`dialer_not_enabled`, `session_mismatch` (mint again without `session_id`),
-`validation_error`, `rate_limited` (30 a minute per account; `retryAfterSeconds`),
-`call_limits_unavailable`, or `connection_failed` (status 0).
+backoff). It rejects with an `IbubblApiError` carrying the backend's code:
+
+- 401 `unauthorized`;
+- 403 `dialer_not_enabled` or `forbidden`;
+- 404 `line_not_found`;
+- 409 `session_mismatch` or `session_ended`: mint again without `session_id`;
+- 422 `invalid_line_ids`, `invalid_default_line_id`, `line_unavailable`,
+  `invalid_allowed_origins`, `invalid_external_user_id`, `invalid_ttl` or `validation_error`;
+- 429 `rate_limited` (30 a minute per account; `retryAfterSeconds`);
+- 503 `call_limits_unavailable` (retryable);
+- `connection_failed` (status 0: no answer).
 
 ## `EventFeedClient`: call events without webhooks
 
