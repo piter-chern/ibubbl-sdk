@@ -1,7 +1,6 @@
 // Call states, directions and connection states: the words every iBubbl
 // dialer surface (the embedded dialer's protocol 2, @ibubbl/dialer) shares.
-// Ported from the dashboard's lib/embed-dialer-protocol.ts (origin/main
-// 91bab12). Pure: no DOM, no clock, no vendor import.
+// Pure: no DOM, no clock, no vendor import.
 
 /** The protocol version these types describe (`ibubbl:hello { protocol: 2 }`). */
 export const PROTOCOL_VERSION = 2
@@ -9,15 +8,14 @@ export const PROTOCOL_VERSION = 2
 /** Which way a call goes: `inbound` rang here, `outbound` was placed here. */
 export type CallDirection = 'inbound' | 'outbound'
 
-/** A call's state as the CRM sees it. connecting: outbound, placed, not yet
- *  ringing; ringing: outbound callee alerted (early_media says whether audio
- *  already plays), or inbound ringing here; open: media flows; reconnecting:
- *  media or signalling dropped, the voice service is recovering; closed:
- *  over, once. */
+/** A call's state. `connecting`: placed, not yet ringing. `ringing`: the
+ *  callee's phone rings (outgoing), or the call rings here (incoming).
+ *  `open`: answered; audio flows. `reconnecting`: the connection dropped and
+ *  the call is recovering. `closed`: over (once). */
 export type CallState = 'connecting' | 'ringing' | 'open' | 'reconnecting' | 'closed'
 
-/** What the backend says happened to an inbound ring that stopped here
- *  without an answer (GET /embed/dialer/calls/{id}/outcome, Task #457). */
+/** What iBubbl says happened to an inbound ring that stopped here without an
+ *  answer. */
 export type RingOutcome = 'answered_elsewhere' | 'missed' | 'cancelled'
 
 /** The voice device's registration state (`ibubbl:connection`). */

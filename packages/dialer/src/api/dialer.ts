@@ -156,7 +156,7 @@ export class Dialer {
    * `number_suppressed`, CallLimitReachedError, …) when it refused.
    *
    * @example
-   * const call = await dialer.call('+13475550100', { lineId: line.id })
+   * const call = await dialer.call('+13475550100') // iBubbl picks the conversation's line
    * call.on('accepted', () => console.log('answered'))
    */
   async call(to: string, options: CallOptions = {}): Promise<Call> {
@@ -300,7 +300,7 @@ export class Dialer {
     }
   }
 
-  /** Ends every call, releases the token and the microphone, removes every listener. Calling it while a call rings drops that call from this page (warning `destroy_while_ringing`); other tabs and the dashboard keep ringing. Create the Dialer once, at the app root. */
+  /** Ends every call, releases the token and the microphone, removes every listener. Calling it while a call rings drops that call from this page (warning `destroy_while_ringing`); other tabs and the iBubbl dashboard keep ringing. Create the Dialer once, at the app root. */
   async destroy(): Promise<void> {
     await this.#engine.destroy()
     this.#calls.clear()
