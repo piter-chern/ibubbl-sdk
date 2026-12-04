@@ -12,7 +12,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@ibubbl/dialer": "0.2.6"
+    "@ibubbl/dialer": "0.2.7"
   },
   "devDependencies": {
     "vite": "8.3.8"

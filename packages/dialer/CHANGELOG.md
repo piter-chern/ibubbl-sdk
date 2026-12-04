@@ -1,5 +1,12 @@
 # @ibubbl/dialer
 
+## 0.2.7
+
+### Patch Changes
+
+- Now also exports `DIALER_ERRORS` (every error code with its `retryable`) and the types `DialerErrorInfo`, `TokenRequestReason`, `AllowanceCounter`, `AllowanceLine` and `AllowanceLineState`, so you no longer need `@ibubbl/dialer-protocol` for them.
+- `CallSnapshot.ref` is documented: a stable local key for the call while the page lives, for React keys (`call.getSnapshot().ref`). Clearer docs for `CloseReason`, `CallState` and `CallAllowance`. No behaviour changes.
+
 ## 0.2.6
 
 ### Patch Changes

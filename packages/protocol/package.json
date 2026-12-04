@@ -1,6 +1,6 @@
 {
   "name": "@ibubbl/dialer-protocol",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "description": "iBubbl dialer protocol: call states, close reasons, error codes and shared helpers. Zero runtime dependencies.",
   "license": "MIT",
   "private": false,

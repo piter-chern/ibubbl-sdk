@@ -1,5 +1,11 @@
 # @ibubbl/dialer-protocol
 
+## 0.2.7
+
+### Patch Changes
+
+- Clearer type docs. `CloseReason`, `CallState` and `CallAllowance` say what each value means. `MintTokenRequest` gives the exact `session_id` reuse rule (`inbound`, and `default_line_id` when sent, must match too) and the `external_user_id` length and character rules, and says that `@ibubbl/dialer` ignores `play_incoming_ringtone` and `debug_log`. The `link_*` error codes are marked as embedded-dialer only. No code changes.
+
 ## 0.2.6
 
 ### Patch Changes
