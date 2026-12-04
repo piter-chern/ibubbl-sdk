@@ -1,5 +1,11 @@
 # @ibubbl/dialer-server
 
+## 0.2.7
+
+### Patch Changes
+
+- `mintToken()` and the README list every error code: `unauthorized`; `dialer_not_enabled`, `forbidden`; `line_not_found`; `session_mismatch`, `session_ended` (mint again without `session_id`); the 422 codes `invalid_line_ids`, `invalid_default_line_id`, `line_unavailable`, `invalid_allowed_origins`, `invalid_external_user_id`, `invalid_ttl`, `validation_error`; `rate_limited`; `call_limits_unavailable`; `connection_failed`. The samples type-check under `strict`. No code changes.
+
 ## 0.2.6
 
 ### Patch Changes

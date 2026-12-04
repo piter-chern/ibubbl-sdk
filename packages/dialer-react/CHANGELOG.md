@@ -1,5 +1,11 @@
 # @ibubbl/dialer-react
 
+## 0.2.7
+
+### Patch Changes
+
+- README: the `tokenProvider` sample is typed (`TokenRequest` / `TokenResponse`), checks `res.ok` and keeps your server's error code; incoming calls are keyed by `call.getSnapshot().ref`. The samples type-check under `strict`. Needs `@ibubbl/dialer` ^0.2.7. No code changes.
+
 ## 0.2.6
 
 ### Patch Changes
