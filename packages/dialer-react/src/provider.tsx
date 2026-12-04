@@ -35,7 +35,7 @@ export type DialerProviderProps = {
  *
  * Mount it **once, at your app's root, above the router**. Unmounting it
  * destroys the Dialer, and destroying a Dialer while a call rings drops that
- * call from this page: other tabs and the dashboard keep ringing, but this
+ * call from this page: other tabs and the iBubbl dashboard keep ringing, but this
  * page can no longer answer it (the Dialer warns `destroy_while_ringing`).
  * A route change never fires the browser's "leave page?" prompt, so only
  * mounting at the root prevents this.

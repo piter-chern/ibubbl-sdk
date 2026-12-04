@@ -5,6 +5,7 @@ import type { DialerLogger, DialerLogLevel } from '../log/logger.js'
 import { DialerError } from './errors.js'
 
 export type { DialerLogEntry, DialerLogger, DialerLogLevel } from '../log/logger.js'
+export type { TokenRequestReason }
 
 /** What your tokenProvider is called with. */
 export type TokenRequest = {

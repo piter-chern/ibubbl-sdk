@@ -1,10 +1,8 @@
-// Retry schedules, jitter and token renewal. The renewal loop is ported from
-// the dashboard's lib/softphone-token-refresh.ts and lib/embed-token-renewal.ts
-// (origin/main 91bab12); the schedules are plan §6A's timeout table. Pure:
-// waits, timers and randomness are injected.
+// Retry schedules, jitter and token renewal. Pure: waits, timers and
+// randomness are injected.
 
 // ---------------------------------------------------------------------------
-// Schedules (plan §6A "One timeout table")
+// Schedules (one timeout table)
 // ---------------------------------------------------------------------------
 
 /** Token renewal's fast lane: waits after attempt 1, 2, 3 (then the slow lane). */
@@ -18,25 +16,24 @@ export const SLOW_LANE_MS = 60_000
  *  per-minute windows), unless Retry-After says longer. */
 export const RATE_LIMIT_WAIT_MS = 60_000
 
-/** The dashboard softphone's lead: its device asks for a new token this long
- *  before the old one expires. */
+/** How long before a token expires the SDK renews it. */
 export const TOKEN_REFRESH_LEAD_MS = 60_000
 
-/** Ending a call on the voice service: waits between attempts (#466/#476). */
+/** Ending a call on the voice service: waits between attempts. */
 export const END_RETRY_DELAYS_MS: readonly number[] = [1_000, 2_000, 3_000, 4_000, ...Array<number>(9).fill(5_000)]
 
-/** /calls/{id}/answered: one retry after this long (#73). */
+/** /calls/{id}/answered: one retry after this long. */
 export const ANSWERED_RETRY_MS = 3_000
 
 /** GET /calls/{id}: one retry after this long. */
 export const CALL_DETAILS_RETRY_MS = 1_000
 
-/** The ring outcome (#457): attempt 2 after this long ... */
+/** The ring outcome: attempt 2 after this long ... */
 export const RING_OUTCOME_RETRY_MS = 1_000
 /** ... and no answer at all after this long counts as "can't say". */
 export const RING_OUTCOME_DEADLINE_MS = 3_000
 
-/** An answered call survives a signalling outage this long (#475). */
+/** An answered call survives a signalling outage this long. */
 export const CALL_SIGNALING_HOLD_MS = 30_000
 
 /** After the device loses its registration, the one automatic re-register
@@ -140,7 +137,7 @@ export type TokenRenewalDeps = {
   setTimer: (fn: () => void, ms: number) => void
   /** Retry-After of a refusal in ms, when it carries one. */
   retryAfterMs?: (err: unknown) => number | null
-  /** Jitter applied to every wait (plan §6A: every backoff is jittered). */
+  /** Jitter applied to every wait (every backoff is jittered). */
   jitter?: (ms: number) => number
 }
 

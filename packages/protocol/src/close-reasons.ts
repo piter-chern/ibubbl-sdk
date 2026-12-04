@@ -1,20 +1,24 @@
-// Why a call closed. Ported from the dashboard's lib/embed-dialer-protocol.ts
-// (origin/main 91bab12). Pure, and vendor-free: the voice adapter classifies
+// Why a call closed. Pure, and vendor-free: the voice adapter classifies
 // its own error codes into a CallErrorCause; this file never sees them.
 
 import { errorInfo } from './errors.js'
 import type { DialerErrorCode, DialerErrorInfo } from './errors.js'
 import type { CallDirection, RingOutcome } from './states.js'
 
-/** Why a call closed. The contract lists all of them; a dialer sends only
- *  what it can prove (see closeReason). An inbound ring that stops without
- *  an answer here gets one bare 'cancel' from the voice service whatever
- *  happened, so the dialer asks the backend (Task #457): answered_elsewhere,
- *  missed or an inbound cancelled when it says so, not_answered_here when it
- *  can't. 'busy' (outbound, never answered) is a busy signal: the callee was
- *  busy, or the call was refused as busy before it rang (e.g. a concurrent-call
- *  cap); the voice service reports both the same way, so iBubbl's call record
- *  may say 'failed' where the dialer says 'busy'. */
+// Maintainers: a dialer sends only what it can prove (see closeReason). An
+// inbound ring that stops without an answer here gets one bare 'cancel' from
+// the voice service whatever happened, so the dialer asks the backend for the
+// ring outcome: answered_elsewhere, missed or an inbound cancelled when it
+// says so, not_answered_here when it can't. The voice service reports a busy
+// signal and a refusal-as-busy (e.g. a concurrent-call cap) the same way, so
+// iBubbl's call record may say 'failed' where the dialer says 'busy'.
+/** Why a call closed. `completed`: answered, then hung up. `failed`: see
+ *  `error`. `rejected`: declined here. `cancelled`: hung up before it was
+ *  answered. `busy`: the callee was busy, or the call was refused as busy
+ *  before it rang. `no_answer`: the callee didn't pick up. `missed`: an
+ *  incoming call nobody answered. `answered_elsewhere`: another tab or app
+ *  answered it. `not_answered_here`: it stopped ringing here and iBubbl
+ *  couldn't say why. */
 export type CloseReason =
   | 'completed'
   | 'failed'

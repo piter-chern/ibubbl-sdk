@@ -1,5 +1,5 @@
 import { CallDirection, CallState, CloseReason, DialerErrorInfo, DialerLine, CallAllowance, DialerErrorCode, TokenRequestReason, MintTokenResponse } from '@ibubbl/dialer-protocol';
-export { CallAllowance, CallDirection, CallState, CloseReason, DialerErrorCode, DialerLine } from '@ibubbl/dialer-protocol';
+export { AllowanceCounter, AllowanceLine, AllowanceLineState, CallAllowance, CallDirection, CallState, CloseReason, DIALER_ERRORS, DialerErrorCode, DialerErrorInfo, DialerLine, TokenRequestReason } from '@ibubbl/dialer-protocol';
 
 /**
  * Log levels, most severe first.
@@ -62,7 +62,7 @@ type DialerStatus = 'idle' | 'starting' | 'ready' | 'refreshing' | 'degraded' | 
 type CallSnapshot = {
     /** The backend's calls.id (/v1/calls, call.* webhooks, the event feed); null until known. */
     readonly id: string | null;
-    /** The SDK's own per-call id. */
+    /** A stable local key for this call while the page lives (use it as a React key: `call.getSnapshot().ref`). Not an iBubbl id: see `id`. */
     readonly ref: string;
     readonly direction: CallDirection;
     /** The other party's number (E.164). */
@@ -105,7 +105,11 @@ type DialerSnapshot = {
     readonly incomingCalls: readonly CallSnapshot[];
     readonly liveCalls: readonly LiveCall[];
     readonly warnings: readonly string[];
-    /** Late or duplicate events the SDK ignored (debug counter). */
+    /**
+     * Late or duplicate events the SDK ignored (debug counter).
+     *
+     * @hidden
+     */
     readonly ignoredEvents: number;
     /** Why the dialer stopped, when it did. */
     readonly error: DialerErrorInfo | null;
@@ -162,7 +166,11 @@ declare class DialerError extends Error {
     readonly requestId: string | undefined;
     /** The backend's `detail` object, when it sent one. */
     readonly detail: Readonly<Record<string, unknown>> | undefined;
-    /** A DialerError for `code`. */
+    /**
+     * A DialerError for `code`. Created by the SDK; apps only catch these.
+     *
+     * @hidden
+     */
     constructor(code: DialerErrorCode, message: string, extras?: {
         status?: number | null;
         requestId?: string | null;
@@ -181,7 +189,11 @@ declare class CallLimitReachedError extends DialerError {
     readonly retryInS: number | null;
     /** The limits after the refusal, when the backend sent them. */
     readonly allowance: CallAllowance | null;
-    /** From the backend's call_limit_reached refusal. */
+    /**
+     * From the backend's call_limit_reached refusal. Created by the SDK; apps only catch these.
+     *
+     * @hidden
+     */
     constructor(message: string, detail: Readonly<Record<string, unknown>> | null, retryAfterMs: number | null, extras?: {
         status?: number | null;
         requestId?: string | null;
@@ -191,7 +203,11 @@ declare class CallLimitReachedError extends DialerError {
 declare class RateLimitedError extends DialerError {
     /** Seconds to wait before trying again, when the backend said. */
     readonly retryAfterSeconds: number | null;
-    /** From a 429 refusal. */
+    /**
+     * From a 429 refusal. Created by the SDK; apps only catch these.
+     *
+     * @hidden
+     */
     constructor(message: string, retryAfterMs: number | null, extras?: {
         status?: number | null;
         requestId?: string | null;
@@ -200,7 +216,11 @@ declare class RateLimitedError extends DialerError {
 }
 /** The call is live in another tab or app of the same user (the same `external_user_id`); only that session can end it. Another user's call is `call_not_found`. */
 declare class CallOwnedElsewhereError extends DialerError {
-    /** From a call_owned_elsewhere refusal. */
+    /**
+     * From a call_owned_elsewhere refusal. Created by the SDK; apps only catch these.
+     *
+     * @hidden
+     */
     constructor(message: string, extras?: {
         status?: number | null;
         requestId?: string | null;
@@ -209,7 +229,11 @@ declare class CallOwnedElsewhereError extends DialerError {
 }
 /** The browser refused to play the call's audio. Reserved: `accept()` never throws it (remote audio plays without a gesture). */
 declare class AudioBlockedError extends DialerError {
-    /** An audio_blocked error. */
+    /**
+     * An audio_blocked error. Created by the SDK; apps only catch these.
+     *
+     * @hidden
+     */
     constructor(message?: string);
 }
 
@@ -462,7 +486,7 @@ declare class Dialer {
      * `number_suppressed`, CallLimitReachedError, …) when it refused.
      *
      * @example
-     * const call = await dialer.call('+13475550100', { lineId: line.id })
+     * const call = await dialer.call('+13475550100') // iBubbl picks the conversation's line
      * call.on('accepted', () => console.log('answered'))
      */
     call(to: string, options?: CallOptions): Promise<Call>;
@@ -512,7 +536,7 @@ declare class Dialer {
     subscribe(listener: () => void): () => void;
     /** After a `registration_lost` warning: registers again. */
     reconnect(): Promise<void>;
-    /** Ends every call, releases the token and the microphone, removes every listener. Calling it while a call rings drops that call from this page (warning `destroy_while_ringing`); other tabs and the dashboard keep ringing. Create the Dialer once, at the app root. */
+    /** Ends every call, releases the token and the microphone, removes every listener. Calling it while a call rings drops that call from this page (warning `destroy_while_ringing`); other tabs and the iBubbl dashboard keep ringing. Create the Dialer once, at the app root. */
     destroy(): Promise<void>;
     /** Adds a listener; returns a function that removes it. */
     on<K extends keyof DialerEvents>(event: K, listener: (...args: DialerEvents[K]) => void): () => void;

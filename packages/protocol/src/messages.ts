@@ -135,7 +135,7 @@ export function errorMessage(
   return out
 }
 
-/** An ibubbl:dial from the CRM: null when it isn't one or comes from another
+/** An ibubbl:dial from the host page: null when it isn't one or comes from another
  *  origin (ignored, never answered: no oracle for other sites), else whether
  *  its number could be read. */
 export function readDialRequest(
@@ -150,11 +150,10 @@ export function readDialRequest(
   return to ? { to } : { invalid: true }
 }
 
-/** What the rep typed (or the CRM sent), as E.164, or null if it can't be
- *  one. US/Canada numbers may be written without +1; any other country
- *  needs its +. The backend re-checks everything (and blocks international
- *  calls); this only decides whether a call can be attempted. Ported from
- *  the dashboard's lib/embed-dialer-core.ts. */
+/** What the rep typed (or the host page sent), as E.164, or null if it can't
+ *  be one. US/Canada numbers may be written without +1; any other country
+ *  needs its +. iBubbl re-checks everything (and blocks international
+ *  calls); this only decides whether a call can be attempted. */
 export function normalizeDialInput(raw: string | null | undefined): string | null {
   if (typeof raw !== 'string') return null
   let s = raw.normalize('NFKC').trim().replace(/^tel:/i, '').replace(/[\s\-().]/g, '')

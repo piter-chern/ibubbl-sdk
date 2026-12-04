@@ -139,7 +139,7 @@ export default tseslint.config(
       }],
       'jsdoc/require-description': ['error', { contexts: ['any'] }],
       'jsdoc/no-blank-blocks': 'error',
-      'jsdoc/check-tag-names': ['error', { definedTags: ['internal', 'remarks', 'packageDocumentation', 'defaultValue', 'typeParam'] }],
+      'jsdoc/check-tag-names': ['error', { definedTags: ['internal', 'hidden', 'remarks', 'packageDocumentation', 'defaultValue', 'typeParam'] }],
     },
   },
   // @example on the six methods a first integrator reaches for.

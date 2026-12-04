@@ -32,7 +32,7 @@ const NO_CALLS: readonly Call[] = Object.freeze([])
  *   if (!snapshot.isReady) return <button onClick={() => dialer.start()}>Go online</button>
  *   return (
  *     <>
- *       {incomingCalls.map((c, i) => <button key={i} onClick={() => c.accept()}>Answer {c.remoteNumber}</button>)}
+ *       {incomingCalls.map((c) => <button key={c.getSnapshot().ref} onClick={() => c.accept()}>Answer {c.remoteNumber}</button>)}
  *       {activeCall && <button onClick={() => activeCall.hangup()}>Hang up</button>}
  *     </>
  *   )

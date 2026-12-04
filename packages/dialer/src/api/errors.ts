@@ -4,6 +4,9 @@
 
 import { DIALER_ERRORS, readAllowance } from '@ibubbl/dialer-protocol'
 import type { CallAllowance, DialerErrorCode } from '@ibubbl/dialer-protocol'
+
+export { DIALER_ERRORS } from '@ibubbl/dialer-protocol'
+export type { DialerErrorInfo } from '@ibubbl/dialer-protocol'
 import type { EngineErrorData } from '../engine/engine.js'
 
 /** Any error from the SDK. */
@@ -19,7 +22,11 @@ export class DialerError extends Error {
   /** The backend's `detail` object, when it sent one. */
   readonly detail: Readonly<Record<string, unknown>> | undefined
 
-  /** A DialerError for `code`. */
+  /**
+   * A DialerError for `code`. Created by the SDK; apps only catch these.
+   *
+   * @hidden
+   */
   constructor(code: DialerErrorCode, message: string, extras: { status?: number | null; requestId?: string | null; detail?: Readonly<Record<string, unknown>> | null } = {}) {
     super(message)
     this.name = 'DialerError'
@@ -44,7 +51,11 @@ export class CallLimitReachedError extends DialerError {
   /** The limits after the refusal, when the backend sent them. */
   readonly allowance: CallAllowance | null
 
-  /** From the backend's call_limit_reached refusal. */
+  /**
+   * From the backend's call_limit_reached refusal. Created by the SDK; apps only catch these.
+   *
+   * @hidden
+   */
   constructor(message: string, detail: Readonly<Record<string, unknown>> | null, retryAfterMs: number | null, extras: { status?: number | null; requestId?: string | null } = {}) {
     super('call_limit_reached', message, { ...extras, detail })
     this.name = 'CallLimitReachedError'
@@ -62,7 +73,11 @@ export class RateLimitedError extends DialerError {
   /** Seconds to wait before trying again, when the backend said. */
   readonly retryAfterSeconds: number | null
 
-  /** From a 429 refusal. */
+  /**
+   * From a 429 refusal. Created by the SDK; apps only catch these.
+   *
+   * @hidden
+   */
   constructor(message: string, retryAfterMs: number | null, extras: { status?: number | null; requestId?: string | null; detail?: Readonly<Record<string, unknown>> | null } = {}) {
     super('rate_limited', message, extras)
     this.name = 'RateLimitedError'
@@ -72,7 +87,11 @@ export class RateLimitedError extends DialerError {
 
 /** The call is live in another tab or app of the same user (the same `external_user_id`); only that session can end it. Another user's call is `call_not_found`. */
 export class CallOwnedElsewhereError extends DialerError {
-  /** From a call_owned_elsewhere refusal. */
+  /**
+   * From a call_owned_elsewhere refusal. Created by the SDK; apps only catch these.
+   *
+   * @hidden
+   */
   constructor(message: string, extras: { status?: number | null; requestId?: string | null; detail?: Readonly<Record<string, unknown>> | null } = {}) {
     super('call_owned_elsewhere', message, extras)
     this.name = 'CallOwnedElsewhereError'
@@ -81,7 +100,11 @@ export class CallOwnedElsewhereError extends DialerError {
 
 /** The browser refused to play the call's audio. Reserved: `accept()` never throws it (remote audio plays without a gesture). */
 export class AudioBlockedError extends DialerError {
-  /** An audio_blocked error. */
+  /**
+   * An audio_blocked error. Created by the SDK; apps only catch these.
+   *
+   * @hidden
+   */
   constructor(message = 'The browser blocked audio. Call dialer.enableAudio() from a click.') {
     super('audio_blocked', message)
     this.name = 'AudioBlockedError'

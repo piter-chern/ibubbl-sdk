@@ -1,8 +1,7 @@
 // Wire shapes shared by the browser SDK and the server helpers: what
 // POST /v1/dialer/tokens returns (your server mints it with your API key and
 // hands it to the browser's tokenProvider). Field names are the backend's
-// (snake_case). PLACEHOLDER until backend PR-1 ships: plan §5 PR-1 is the
-// contract, and PR-1 must match these shapes (or this file changes with it).
+// (snake_case), and these shapes must match the backend's.
 
 import type { CallAllowance } from './allowance.js'
 
@@ -15,19 +14,26 @@ export type MintTokenRequest = {
   line_ids: string[]
   /** One of line_ids; the line calls use when nothing else decides. */
   default_line_id?: string
-  /** Your user's id: an opaque label, not an email. */
+  /** Your user's opaque id (not an email): 1–128 characters, with no control,
+   *  format (such as bidirectional or zero-width), line or paragraph
+   *  separator, or unassigned characters (else 422 `invalid_external_user_id`). */
   external_user_id: string
   /** 1–10 origins the browser may call from. */
   allowed_origins: string[]
   /** Ring this session for inbound calls (default true). */
   inbound?: boolean
-  /** Reuse a session: only when customer, key, user, lines and origins all match (else 409 session_mismatch). */
+  /** Reuse a session: only when the API key, `external_user_id`, `line_ids`,
+   *  `allowed_origins`, `inbound` and (when sent) `default_line_id` match it;
+   *  else 409 `session_mismatch`. */
   session_id?: string
   /** Session lifetime, 300–86400 s (default 8 h). */
   ttl_seconds?: number
-  /** Play the ringtone for incoming calls (stored on the session). */
+  /** Play the ringtone for incoming calls. Stored with a new session and
+   *  returned on every token. `@ibubbl/dialer` ignores it: use its
+   *  `playIncomingRingtone` option. */
   play_incoming_ringtone?: boolean
-  /** Forward the voice engine's warn/error lines to the page (stored on the session). */
+  /** Forward debug lines to the page. Stored with a new session and returned
+   *  on every token. `@ibubbl/dialer` ignores it: use its `debugLog` option. */
   debug_log?: boolean
 }
 

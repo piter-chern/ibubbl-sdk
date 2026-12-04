@@ -27,20 +27,23 @@ const MINT_TIMEOUT_MS = 10_000
  *
  * It never retries by itself (each call mints a new token; the browser SDK
  * already retries its tokenProvider with backoff). It rejects with an
- * IbubblApiError: `unauthorized` (401), `dialer_not_enabled` (403),
- * `session_mismatch` (409: mint without `session_id`), `validation_error`
- * (422), `rate_limited` (429, `retryAfterSeconds`), `call_limits_unavailable`
- * (503, retryable), `connection_failed` (status 0).
+ * IbubblApiError: `unauthorized` (401); `dialer_not_enabled` or `forbidden`
+ * (403); `line_not_found` (404); `session_mismatch` or `session_ended` (409:
+ * mint again without `session_id`); `invalid_line_ids`,
+ * `invalid_default_line_id`, `line_unavailable`, `invalid_allowed_origins`,
+ * `invalid_external_user_id`, `invalid_ttl` or `validation_error` (422);
+ * `rate_limited` (429, `retryAfterSeconds`); `call_limits_unavailable` (503,
+ * retryable); `connection_failed` (status 0).
  *
  * @example
  * // POST /my-server/ibubbl-token (your own auth decides who the user is)
  * app.post('/my-server/ibubbl-token', async (req, res) => {
  *   const token = await mintToken({
- *     line_ids: [process.env.IBUBBL_LINE_ID],
- *     external_user_id: req.user.id,
+ *     line_ids: [process.env.IBUBBL_LINE_ID!],
+ *     external_user_id: currentUserId(req), // your own auth: an opaque id, never an email
  *     allowed_origins: ['https://app.example.com'],
  *     ...(req.body.sessionId ? { session_id: req.body.sessionId } : {}),
- *   }, { apiKey: process.env.IBUBBL_API_KEY })
+ *   }, { apiKey: process.env.IBUBBL_API_KEY! })
  *   res.json(token)
  * })
  */

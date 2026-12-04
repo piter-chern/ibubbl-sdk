@@ -5,7 +5,11 @@ import type { LinePreview, PreviewLine } from '../engine/engine.js'
 import type { LineCandidate } from '../backend/wire-readers.js'
 import type { AudioDevice, AudioDevices } from '../media/devices.js'
 import type { DialerStatus } from '../state/dialer-machine.js'
-import type { CallAllowance, CallDirection, CallState, CloseReason, DialerErrorCode, DialerLine } from '@ibubbl/dialer-protocol'
+import type {
+  AllowanceCounter, AllowanceLine, AllowanceLineState, CallAllowance, CallDirection, CallState, CloseReason, DialerErrorCode, DialerLine,
+} from '@ibubbl/dialer-protocol'
 
-export type { CallAllowance, CallDirection, CallState, CloseReason, DialerErrorCode, DialerLine }
+export type {
+  AllowanceCounter, AllowanceLine, AllowanceLineState, CallAllowance, CallDirection, CallState, CloseReason, DialerErrorCode, DialerLine,
+}
 export type { CallSnapshot, DialerSnapshot, LiveCall, LinePreview, LineCandidate, PreviewLine, AudioDevice, AudioDevices, DialerStatus }

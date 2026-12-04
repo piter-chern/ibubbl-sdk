@@ -1,7 +1,6 @@
 // The stable error codes of every iBubbl dialer surface, and the mappers
-// from backend refusals to them. Ported from the dashboard's
-// lib/embed-dialer-protocol.ts (origin/main 91bab12); the SDK's codes (plan
-// §3, §6A error table) are added at the end. Pure.
+// from backend refusals to them. The SDK's own codes are added at the end.
+// Pure.
 
 import type { ErrorSource } from './states.js'
 
@@ -9,11 +8,11 @@ import type { ErrorSource } from './states.js'
  *  trying the same thing again later can work. Never rename or remove one;
  *  add new ones (snake_case, matching the backend's `detail.error`). */
 export const DIALER_ERRORS = {
-  /** The embedded dialer's launch link is not valid. */
+  /** The embedded dialer's launch link is not valid. Embedded dialer only; `@ibubbl/dialer` never reports it. */
   link_invalid: { retryable: false },
-  /** The embedded dialer's launch link was already used. */
+  /** The embedded dialer's launch link was already used. Embedded dialer only; `@ibubbl/dialer` never reports it. */
   link_used: { retryable: false },
-  /** The embedded dialer's launch link expired. */
+  /** The embedded dialer's launch link expired. Embedded dialer only; `@ibubbl/dialer` never reports it. */
   link_expired: { retryable: false },
   /** The page's origin is not one the session allows. */
   origin_not_allowed: { retryable: false },
@@ -42,10 +41,10 @@ export const DIALER_ERRORS = {
   /** The request was refused for another reason. */
   request_refused: { retryable: false },
   /** A call over one of the account's calling limits; `retry_in_s` says when
-   *  the reported limit frees up (backend migration 0203). */
+   *  the reported limit frees up. */
   call_limit_reached: { retryable: true },
 
-  // ---- @ibubbl/dialer (plan §3 and the §6A error table) -------------------
+  // ---- @ibubbl/dialer ------------------------------------------------------
   /** Warning only: the browser blocks audio until a click calls enableAudio(). */
   audio_blocked: { retryable: false },
   /** The call is live in another tab or app of the same user (the same `external_user_id`); only that session can end it. Another user's call is `call_not_found`. */
@@ -118,7 +117,7 @@ const SAME_CODE: ReadonlySet<string> = new Set([
   'call_owned_elsewhere', 'dialer_not_enabled', 'call_not_found',
 ])
 
-/** A refusal from the backend's /embed/dialer/* routes (status + the
+/** A refusal from the dialer's backend routes (status + the
  *  response's `detail.error`; status 0 = the request never got an answer)
  *  as a stable code. `source` is where it happened: /launch is the only
  *  place where invalid_credential means a wrong launch link rather than an
@@ -162,7 +161,7 @@ export function microphoneMessage(name: string | null | undefined): string {
 }
 
 /** Why a microphone could not be used, from a getUserMedia rejection's
- *  DOMException name (the §6A error table's `detail`). */
+ *  DOMException name (an error's `detail`). */
 export type MicrophoneDetail = 'denied' | 'not_found' | 'in_use' | 'unknown'
 
 /** A getUserMedia rejection's DOMException name as a `detail`. */

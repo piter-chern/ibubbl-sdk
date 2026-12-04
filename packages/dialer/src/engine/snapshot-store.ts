@@ -11,7 +11,7 @@ import type { DialerStatus } from '../state/dialer-machine.js'
 export type CallSnapshot = {
   /** The backend's calls.id (/v1/calls, call.* webhooks, the event feed); null until known. */
   readonly id: string | null
-  /** The SDK's own per-call id. */
+  /** A stable local key for this call while the page lives (use it as a React key: `call.getSnapshot().ref`). Not an iBubbl id: see `id`. */
   readonly ref: string
   readonly direction: CallDirection
   /** The other party's number (E.164). */
@@ -56,7 +56,11 @@ export type DialerSnapshot = {
   readonly incomingCalls: readonly CallSnapshot[]
   readonly liveCalls: readonly LiveCall[]
   readonly warnings: readonly string[]
-  /** Late or duplicate events the SDK ignored (debug counter). */
+  /**
+   * Late or duplicate events the SDK ignored (debug counter).
+   *
+   * @hidden
+   */
   readonly ignoredEvents: number
   /** Why the dialer stopped, when it did. */
   readonly error: DialerErrorInfo | null

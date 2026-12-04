@@ -23,8 +23,9 @@ type AllowanceLine = {
     /** This line's calls in progress at once: outbound calls placed and incoming calls answered (a call that only rings doesn't count). */
     at_once: AllowanceCounter;
 };
-/** The backend's allowance (dialer mints, /embed/dialer/launch, /token,
- *  /calls/prepare). Shadow: counted, never refused. */
+/** Your outbound calling limits and how much of each is used. `mode` is
+ *  `enforce` (calls over a limit are refused); the SDK runs only in
+ *  `enforce`. */
 type CallAllowance = {
     mode: 'enforce' | 'shadow';
     resets_at: string;
@@ -70,20 +71,19 @@ declare const SLOW_LANE_MS = 60000;
 /** After a 429 the next wait is at least this long (the backend's limits are
  *  per-minute windows), unless Retry-After says longer. */
 declare const RATE_LIMIT_WAIT_MS = 60000;
-/** The dashboard softphone's lead: its device asks for a new token this long
- *  before the old one expires. */
+/** How long before a token expires the SDK renews it. */
 declare const TOKEN_REFRESH_LEAD_MS = 60000;
-/** Ending a call on the voice service: waits between attempts (#466/#476). */
+/** Ending a call on the voice service: waits between attempts. */
 declare const END_RETRY_DELAYS_MS: readonly number[];
-/** /calls/{id}/answered: one retry after this long (#73). */
+/** /calls/{id}/answered: one retry after this long. */
 declare const ANSWERED_RETRY_MS = 3000;
 /** GET /calls/{id}: one retry after this long. */
 declare const CALL_DETAILS_RETRY_MS = 1000;
-/** The ring outcome (#457): attempt 2 after this long ... */
+/** The ring outcome: attempt 2 after this long ... */
 declare const RING_OUTCOME_RETRY_MS = 1000;
 /** ... and no answer at all after this long counts as "can't say". */
 declare const RING_OUTCOME_DEADLINE_MS = 3000;
-/** An answered call survives a signalling outage this long (#475). */
+/** An answered call survives a signalling outage this long. */
 declare const CALL_SIGNALING_HOLD_MS = 30000;
 /** After the device loses its registration, the one automatic re-register
  *  waits this long (plus jitter). */
@@ -136,7 +136,7 @@ type TokenRenewalDeps = {
     setTimer: (fn: () => void, ms: number) => void;
     /** Retry-After of a refusal in ms, when it carries one. */
     retryAfterMs?: (err: unknown) => number | null;
-    /** Jitter applied to every wait (plan §6A: every backoff is jittered). */
+    /** Jitter applied to every wait (every backoff is jittered). */
     jitter?: (ms: number) => number;
 };
 /** A running renewal. */
@@ -152,14 +152,13 @@ declare function createTokenRenewal(deps: TokenRenewalDeps): TokenRenewal;
 declare const PROTOCOL_VERSION = 2;
 /** Which way a call goes: `inbound` rang here, `outbound` was placed here. */
 type CallDirection = 'inbound' | 'outbound';
-/** A call's state as the CRM sees it. connecting: outbound, placed, not yet
- *  ringing; ringing: outbound callee alerted (early_media says whether audio
- *  already plays), or inbound ringing here; open: media flows; reconnecting:
- *  media or signalling dropped, the voice service is recovering; closed:
- *  over, once. */
+/** A call's state. `connecting`: placed, not yet ringing. `ringing`: the
+ *  callee's phone rings (outgoing), or the call rings here (incoming).
+ *  `open`: answered; audio flows. `reconnecting`: the connection dropped and
+ *  the call is recovering. `closed`: over (once). */
 type CallState = 'connecting' | 'ringing' | 'open' | 'reconnecting' | 'closed';
-/** What the backend says happened to an inbound ring that stopped here
- *  without an answer (GET /embed/dialer/calls/{id}/outcome, Task #457). */
+/** What iBubbl says happened to an inbound ring that stopped here without an
+ *  answer. */
 type RingOutcome = 'answered_elsewhere' | 'missed' | 'cancelled';
 /** The voice device's registration state (`ibubbl:connection`). */
 type DeviceConnectionState = 'unregistered' | 'registering' | 'registered' | 'destroyed';
@@ -177,15 +176,15 @@ declare function warningName(name: unknown): string | null;
  *  trying the same thing again later can work. Never rename or remove one;
  *  add new ones (snake_case, matching the backend's `detail.error`). */
 declare const DIALER_ERRORS: {
-    /** The embedded dialer's launch link is not valid. */
+    /** The embedded dialer's launch link is not valid. Embedded dialer only; `@ibubbl/dialer` never reports it. */
     readonly link_invalid: {
         readonly retryable: false;
     };
-    /** The embedded dialer's launch link was already used. */
+    /** The embedded dialer's launch link was already used. Embedded dialer only; `@ibubbl/dialer` never reports it. */
     readonly link_used: {
         readonly retryable: false;
     };
-    /** The embedded dialer's launch link expired. */
+    /** The embedded dialer's launch link expired. Embedded dialer only; `@ibubbl/dialer` never reports it. */
     readonly link_expired: {
         readonly retryable: false;
     };
@@ -242,7 +241,7 @@ declare const DIALER_ERRORS: {
         readonly retryable: false;
     };
     /** A call over one of the account's calling limits; `retry_in_s` says when
-     *  the reported limit frees up (backend migration 0203). */
+     *  the reported limit frees up. */
     readonly call_limit_reached: {
         readonly retryable: true;
     };
@@ -324,7 +323,7 @@ type DialerErrorInfo = {
 declare function isDialerErrorCode(code: unknown): code is DialerErrorCode;
 /** A code with its fixed `retryable`. */
 declare function errorInfo(code: DialerErrorCode): DialerErrorInfo;
-/** A refusal from the backend's /embed/dialer/* routes (status + the
+/** A refusal from the dialer's backend routes (status + the
  *  response's `detail.error`; status 0 = the request never got an answer)
  *  as a stable code. `source` is where it happened: /launch is the only
  *  place where invalid_credential means a wrong launch link rather than an
@@ -336,20 +335,18 @@ declare function errorForApi(failure: {
 /** A short English line for a getUserMedia rejection (DOMException name). */
 declare function microphoneMessage(name: string | null | undefined): string;
 /** Why a microphone could not be used, from a getUserMedia rejection's
- *  DOMException name (the §6A error table's `detail`). */
+ *  DOMException name (an error's `detail`). */
 type MicrophoneDetail = 'denied' | 'not_found' | 'in_use' | 'unknown';
 /** A getUserMedia rejection's DOMException name as a `detail`. */
 declare function microphoneDetail(name: string | null | undefined): MicrophoneDetail;
 
-/** Why a call closed. The contract lists all of them; a dialer sends only
- *  what it can prove (see closeReason). An inbound ring that stops without
- *  an answer here gets one bare 'cancel' from the voice service whatever
- *  happened, so the dialer asks the backend (Task #457): answered_elsewhere,
- *  missed or an inbound cancelled when it says so, not_answered_here when it
- *  can't. 'busy' (outbound, never answered) is a busy signal: the callee was
- *  busy, or the call was refused as busy before it rang (e.g. a concurrent-call
- *  cap); the voice service reports both the same way, so iBubbl's call record
- *  may say 'failed' where the dialer says 'busy'. */
+/** Why a call closed. `completed`: answered, then hung up. `failed`: see
+ *  `error`. `rejected`: declined here. `cancelled`: hung up before it was
+ *  answered. `busy`: the callee was busy, or the call was refused as busy
+ *  before it rang. `no_answer`: the callee didn't pick up. `missed`: an
+ *  incoming call nobody answered. `answered_elsewhere`: another tab or app
+ *  answered it. `not_answered_here`: it stopped ringing here and iBubbl
+ *  couldn't say why. */
 type CloseReason = 'completed' | 'failed' | 'rejected' | 'not_answered_here' | 'cancelled' | 'busy' | 'no_answer' | 'missed' | 'answered_elsewhere';
 /** Every close reason, in the contract's order. */
 declare const CLOSE_REASONS: readonly CloseReason[];
@@ -495,7 +492,7 @@ type ErrorExtras = {
 /** One ibubbl:error. Optional fields appear only when known (no undefined
  *  keys: postMessage would carry them). */
 declare function errorMessage(code: DialerErrorCode, source: ErrorSource, message: string, nowMs: number, extras?: ErrorExtras): DialerErrorMessage;
-/** An ibubbl:dial from the CRM: null when it isn't one or comes from another
+/** An ibubbl:dial from the host page: null when it isn't one or comes from another
  *  origin (ignored, never answered: no oracle for other sites), else whether
  *  its number could be read. */
 declare function readDialRequest(event: {
@@ -506,11 +503,10 @@ declare function readDialRequest(event: {
 } | {
     invalid: true;
 } | null;
-/** What the rep typed (or the CRM sent), as E.164, or null if it can't be
- *  one. US/Canada numbers may be written without +1; any other country
- *  needs its +. The backend re-checks everything (and blocks international
- *  calls); this only decides whether a call can be attempted. Ported from
- *  the dashboard's lib/embed-dialer-core.ts. */
+/** What the rep typed (or the host page sent), as E.164, or null if it can't
+ *  be one. US/Canada numbers may be written without +1; any other country
+ *  needs its +. iBubbl re-checks everything (and blocks international
+ *  calls); this only decides whether a call can be attempted. */
 declare function normalizeDialInput(raw: string | null | undefined): string | null;
 
 /** A scrubbed line is cut to this many characters. */
@@ -632,19 +628,26 @@ type MintTokenRequest = {
     line_ids: string[];
     /** One of line_ids; the line calls use when nothing else decides. */
     default_line_id?: string;
-    /** Your user's id: an opaque label, not an email. */
+    /** Your user's opaque id (not an email): 1–128 characters, with no control,
+     *  format (such as bidirectional or zero-width), line or paragraph
+     *  separator, or unassigned characters (else 422 `invalid_external_user_id`). */
     external_user_id: string;
     /** 1–10 origins the browser may call from. */
     allowed_origins: string[];
     /** Ring this session for inbound calls (default true). */
     inbound?: boolean;
-    /** Reuse a session: only when customer, key, user, lines and origins all match (else 409 session_mismatch). */
+    /** Reuse a session: only when the API key, `external_user_id`, `line_ids`,
+     *  `allowed_origins`, `inbound` and (when sent) `default_line_id` match it;
+     *  else 409 `session_mismatch`. */
     session_id?: string;
     /** Session lifetime, 300–86400 s (default 8 h). */
     ttl_seconds?: number;
-    /** Play the ringtone for incoming calls (stored on the session). */
+    /** Play the ringtone for incoming calls. Stored with a new session and
+     *  returned on every token. `@ibubbl/dialer` ignores it: use its
+     *  `playIncomingRingtone` option. */
     play_incoming_ringtone?: boolean;
-    /** Forward the voice engine's warn/error lines to the page (stored on the session). */
+    /** Forward debug lines to the page. Stored with a new session and returned
+     *  on every token. `@ibubbl/dialer` ignores it: use its `debugLog` option. */
     debug_log?: boolean;
 };
 /** What POST /v1/dialer/tokens returns; also what a tokenProvider resolves to. */

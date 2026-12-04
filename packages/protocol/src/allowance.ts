@@ -1,6 +1,5 @@
 // Outbound calling limits: the backend's allowance and the one line a dialer
-// shows about it. Ported from the dashboard's lib/embed-dialer-protocol.ts
-// (origin/main 91bab12). Pure.
+// shows about it. Pure.
 
 /** One limit: how much is used and the limit, null when it is off. */
 export type AllowanceCounter = { used: number; limit: number | null }
@@ -27,8 +26,9 @@ export type AllowanceLine = {
   at_once: AllowanceCounter
 }
 
-/** The backend's allowance (dialer mints, /embed/dialer/launch, /token,
- *  /calls/prepare). Shadow: counted, never refused. */
+/** Your outbound calling limits and how much of each is used. `mode` is
+ *  `enforce` (calls over a limit are refused); the SDK runs only in
+ *  `enforce`. */
 export type CallAllowance = {
   mode: 'enforce' | 'shadow'
   resets_at: string

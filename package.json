@@ -26,7 +26,8 @@
     "check:pack": "node scripts/check-pack.mjs",
     "test:dts": "vitest run --config vitest.dts.config.ts",
     "examples": "npm run typecheck --workspace examples && npm run build --workspace examples && node scripts/check-examples.mjs",
-    "docs": "typedoc && node scripts/mintlify-reference.mjs",
+    "docs": "typedoc && node scripts/mintlify-reference.mjs && node scripts/check-doc-leaks.mjs --only reference,readmes",
+    "check:doc-leaks": "node scripts/check-doc-leaks.mjs",
     "changeset": "changeset"
   },
   "devDependencies": {

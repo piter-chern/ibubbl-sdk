@@ -16,8 +16,11 @@ const SRC = join(root, 'docs', 'api')
 const OUT = join(root, 'docs', 'mintlify')
 const BASE = 'sdk-reference'
 
-/** Package folders, in the order the navigation lists them. */
-const PACKAGES = ['dialer', 'dialer-react', 'dialer-server', 'dialer-protocol']
+/** Package folders, in the order the navigation lists them. @ibubbl/dialer-protocol
+ *  is internal: typedoc.json leaves it out, and the overview says so. */
+const PACKAGES = ['dialer', 'dialer-react', 'dialer-server']
+/** Appended to the overview page (sdk-reference/index). */
+const INTERNAL_NOTE = '`@ibubbl/dialer-protocol` is an internal dependency; its public types are re-exported by `@ibubbl/dialer` and `@ibubbl/dialer-server`.'
 /** Page kinds inside a package, in navigation order, with their group names. */
 const KINDS = [['classes', 'Classes'], ['functions', 'Functions'], ['type-aliases', 'Types'], ['variables', 'Constants']]
 
@@ -61,7 +64,8 @@ for (const page of pages) {
 
   const out = join(OUT, `${route(page)}.mdx`)
   mkdirSync(dirname(out), { recursive: true })
-  writeFileSync(out, `---\ntitle: ${JSON.stringify(title)}\n---\n\n${linked}`)
+  const note = route(page) === `${BASE}/index` ? `\n${INTERNAL_NOTE}\n` : ''
+  writeFileSync(out, `---\ntitle: ${JSON.stringify(title)}\n---\n\n${linked.replace(/\s*$/, '\n')}${note}`)
 }
 
 // The docs.json navigation group: the overview, then one group per package.
