@@ -3,7 +3,7 @@
 // changed, so React's useSyncExternalStore never loops. Call snapshots are
 // cached per call model object for the same reason.
 
-import type { CallAllowance, CallDirection, CallState, CloseReason, DialerErrorInfo, DialerLine } from '@ibubbl/dialer-protocol'
+import type { CallAllowance, CallDirection, CallState, CallWarningName, CloseReason, DialerErrorInfo, DialerLine, DialerWarningName } from '@ibubbl/dialer-protocol'
 import type { CallModel } from '../state/call-machine.js'
 import type { DialerStatus } from '../state/dialer-machine.js'
 
@@ -26,8 +26,8 @@ export type CallSnapshot = {
   readonly muted: boolean
   /** Always true for a call in this dialer: it is the owner. */
   readonly ownedHere: boolean
-  /** Warnings raised and not yet cleared. */
-  readonly warnings: readonly string[]
+  /** Warnings raised and not yet cleared; every name, its meaning and a suggested UI are in `CALL_WARNINGS`. */
+  readonly warnings: readonly (CallWarningName | (string & {}))[]
 }
 
 /** A live call of the same user, possibly in another tab. */
@@ -55,7 +55,8 @@ export type DialerSnapshot = {
   /** Inbound calls ringing here. */
   readonly incomingCalls: readonly CallSnapshot[]
   readonly liveCalls: readonly LiveCall[]
-  readonly warnings: readonly string[]
+  /** Dialer warnings raised and not yet cleared; every name, its meaning and a suggested UI are in `DIALER_WARNINGS`. */
+  readonly warnings: readonly (DialerWarningName | (string & {}))[]
   /**
    * Late or duplicate events the SDK ignored (debug counter).
    *

@@ -2,11 +2,11 @@
 // its commands. It holds no call state of its own (it reads the snapshot;
 // it remembers only the last one, so a long-closed call still answers).
 
-import type { CallDirection, CallState, CloseReason, DialerErrorCode } from '@ibubbl/dialer-protocol'
+import type { CallDirection, CallState, CloseReason } from '@ibubbl/dialer-protocol'
 import type { Engine, EngineErrorData } from '../engine/engine.js'
 import type { CallSnapshot } from '../engine/snapshot-store.js'
 import type { CallPublicEvent } from '../state/effects.js'
-import { DialerError, toDialerError } from './errors.js'
+import { DialerError, publicError, toDialerError } from './errors.js'
 import { TypedEmitter } from './events.js'
 import type { CallWarningName } from './warnings.js'
 
@@ -43,11 +43,6 @@ export type CallEvents = {
 }
 
 const DIGITS = /^[0-9*#wW]{1,32}$/
-
-/** A call error as a public error: the backend's refusal when there is one (the same sentence, class and
- *  detail as the rejection of `dialer.call()`), else the code alone. */
-const publicError = (code: DialerErrorCode, backendError: EngineErrorData | null): DialerError =>
-  backendError && backendError.code === code ? toDialerError(backendError) : new DialerError(code, code)
 
 /** One call, inbound or outbound. Get it from `dialer.call()`, the `incoming` event or `dialer.activeCall`. */
 export class Call {
@@ -124,8 +119,8 @@ export class Call {
     return this.#snap.muted
   }
 
-  /** Warnings raised and not yet cleared. */
-  get warnings(): readonly string[] {
+  /** Warnings raised and not yet cleared; every name, its meaning and a suggested UI are in `CALL_WARNINGS`. */
+  get warnings(): readonly (CallWarningName | (string & {}))[] {
     return this.#snap.warnings
   }
 
@@ -177,9 +172,13 @@ export class Call {
     this.#command({ type: 'mute', muted })
   }
 
-  /** Sends DTMF digits (0-9, *, #, w for a pause). Only while the call is open. */
+  /**
+   * Sends DTMF digits (0-9, *, #, w for a pause). Only while the call is open.
+   * Throws `invalid_state` (nothing is sent) unless `digits` is 1–32 of
+   * 0-9 * # w, or when the call isn't open.
+   */
   sendDigits(digits: string): void {
-    if (typeof digits !== 'string' || !DIGITS.test(digits)) throw new DialerError('request_refused', 'sendDigits() takes 1–32 of 0-9 * # w.')
+    if (typeof digits !== 'string' || !DIGITS.test(digits)) throw new DialerError('invalid_state', 'sendDigits() takes 1–32 of 0-9 * # w.')
     this.#command({ type: 'sendDigits', digits })
   }
 

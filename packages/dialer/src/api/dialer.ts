@@ -12,7 +12,7 @@ import type { DialerSnapshot, LiveCall } from '../engine/snapshot-store.js'
 import type { AudioDevices } from '../media/devices.js'
 import type { DialerStatus } from '../state/dialer-machine.js'
 import { Call } from './call.js'
-import { DialerError, toDialerError } from './errors.js'
+import { DialerError, publicError, toDialerError } from './errors.js'
 import { TypedEmitter } from './events.js'
 import { resolveOptions } from './options.js'
 import type { DialerWarningName } from './warnings.js'
@@ -352,8 +352,8 @@ export class Dialer {
       case 'liveCalls': this.#emitter.emit('liveCalls', ev.calls); return
       case 'warning': this.#emitter.emit('warning', ev.warning); return
       case 'warningCleared': this.#emitter.emit('warningCleared', ev.warning); return
-      case 'tokenRefreshFailed': this.#emitter.emit('tokenRefreshFailed', { error: new DialerError(ev.error.code, ev.error.code), retryInMs: ev.retryInMs }); return
-      case 'error': this.#emitter.emit('error', new DialerError(ev.error.code, ev.error.code)); return
+      case 'tokenRefreshFailed': this.#emitter.emit('tokenRefreshFailed', { error: publicError(ev.error.code, e.error), retryInMs: ev.retryInMs }); return
+      case 'error': this.#emitter.emit('error', publicError(ev.error.code, e.error)); return
       case 'destroyed': this.#emitter.emit('destroyed'); this.#emitter.clear(); return
     }
   }

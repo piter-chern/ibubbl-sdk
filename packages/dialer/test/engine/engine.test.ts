@@ -13,7 +13,8 @@ import type { DialerEvent } from '../../src/state/dialer-machine.js'
 import { EFFECT_KINDS } from '../../src/state/effects.js'
 import type { EffectKind } from '../../src/state/effects.js'
 import { CALL_STATUSES } from '../../src/state/project.js'
-import type { Call } from '../../src/index.js'
+import { DialerError } from '../../src/index.js'
+import type { Call, TokenRefreshFailedInfo } from '../../src/index.js'
 import { FakeBackend } from '../fakes/fake-backend.js'
 import { createFakePlatform } from '../fakes/fake-platform.js'
 import { FakeVoiceTransport } from '../fakes/fake-transport.js'
@@ -164,6 +165,23 @@ describe('teardown proof: every track the SDK obtained is stopped', () => {
 })
 
 describe('redaction: no secret or personal data reaches any log entry', () => {
+  test('a token refusal carrying a phone number and a JWT: the error event keeps them for the app, no log entry does', async () => {
+    const h = make({ debugLog: true })
+    await startReady(h)
+    const refreshFailures: TokenRefreshFailedInfo[] = []
+    h.dialer.on('tokenRefreshFailed', (info) => refreshFailures.push(info))
+    const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJlc2lnbmF0dXJl'
+    h.backend.tokenQueue.push({ status: 500, headers: { 'X-Request-Id': 'req_tok_3' }, body: { detail: { error: 'token_unavailable', message: 'busy for +13475550100', echo: jwt } } })
+    h.transport.emit({ type: 'tokenRejected' })
+    await h.scheduler.advance(0)
+    // the app gets the backend's own answer (the same as a call() rejection)
+    expect(refreshFailures[0]?.error).toMatchObject({ code: 'token_unavailable', message: 'busy for +13475550100', requestId: 'req_tok_3', detail: { echo: jwt } })
+    // the log saw the refusal, redacted
+    expect(h.logs.map((l) => l.entry.event)).toContain('backend.failure')
+    const text = JSON.stringify(h.logs)
+    for (const secret of ['3475550100', 'eyJ', 'c2lnbmF0dXJl']) expect(text, secret).not.toContain(secret)
+  })
+
   test('state changes, errors, ignored events, voice-SDK log forwarding, backend and token failures', async () => {
     const h = make({ debugLog: true })
     h.backend.providerFailures.push(Object.assign(new Error('provider said: token t_tokXabcdef.s3cretS3cretS3cret for +13475550100'), { code: 'token_unavailable' }))
@@ -387,6 +405,52 @@ describe('registration, lifecycle, tokens (engine level)', () => {
     await h.scheduler.advance(0)
     expect(errors).toEqual(['session_ended'])
     expect(h.dialer.status).toBe('stopped')
+  })
+
+  test('a refused token request: tokenRefreshFailed and error carry the backend sentence, status, request id and detail', async () => {
+    const h = make()
+    await startReady(h)
+    const refreshFailures: TokenRefreshFailedInfo[] = []
+    const errors: DialerError[] = []
+    h.dialer.on('tokenRefreshFailed', (info) => refreshFailures.push(info))
+    h.dialer.on('error', (e) => errors.push(e))
+    // non-fatal: retried, reported through tokenRefreshFailed with the refusal's fields
+    h.backend.tokenQueue.push({ status: 500, headers: { 'X-Request-Id': 'req_tok_1' }, body: { detail: { error: 'token_unavailable', message: 'The token service is busy.', hint: 'retry' } } })
+    h.transport.emit({ type: 'tokenRejected' })
+    await h.scheduler.advance(0)
+    expect(refreshFailures).toHaveLength(1)
+    const soft = refreshFailures[0]?.error
+    expect(soft).toBeInstanceOf(DialerError)
+    expect(soft).toMatchObject({ code: 'token_unavailable', retryable: true, message: 'The token service is busy.', status: 500, requestId: 'req_tok_1', detail: { hint: 'retry' } })
+    expect(refreshFailures[0]?.retryInMs).toBe(5_000)
+    // a device error afterwards has no backend answer: the code alone, never the older token refusal
+    h.transport.emit({ type: 'deviceError', code: 'connection_failed' })
+    await h.scheduler.advance(0)
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toMatchObject({ code: 'connection_failed', message: 'connection_failed', status: undefined, requestId: undefined, detail: undefined })
+    // fatal: the dialer stops, and its error event carries the refusal like a call() rejection would
+    await h.scheduler.advance(10_000)
+    h.backend.tokenQueue.push({ status: 401, headers: { 'X-Request-Id': 'req_tok_2' }, body: { detail: { error: 'session_ended', message: 'This session ended.' } } })
+    h.transport.emit({ type: 'tokenRejected' })
+    await h.scheduler.advance(0)
+    expect(h.dialer.status).toBe('stopped')
+    const fatal = errors.at(-1)
+    expect(fatal).toBeInstanceOf(DialerError)
+    expect(fatal).toMatchObject({ code: 'session_ended', retryable: false, message: 'This session ended.', status: 401, requestId: 'req_tok_2' })
+  })
+
+  test('the microphone error event carries the same sentence as the start() rejection', async () => {
+    const h = make()
+    h.media.deny = 'NotAllowedError'
+    const errors: DialerError[] = []
+    h.dialer.on('error', (e) => errors.push(e))
+    const p = h.dialer.start()
+    await h.scheduler.advance(0)
+    const rejected = await p.then(() => null, (e: unknown) => e as DialerError)
+    expect(errors).toHaveLength(1)
+    expect(errors[0]?.code).toBe('microphone_unavailable')
+    expect(errors[0]?.message).toBe(rejected?.message)
+    expect(errors[0]?.message).toMatch(/^The microphone could not be used/)
   })
 
   test('the 11th call fetches a new token first (calls per token)', async () => {

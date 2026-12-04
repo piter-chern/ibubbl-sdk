@@ -128,3 +128,8 @@ export function toDialerError(err: unknown): DialerError {
     default: return new DialerError(e.code, message, extras)
   }
 }
+
+/** An error event's error as a public error: the backend's refusal when there is one with the same code (the
+ *  same sentence, class, status, request id and detail as the rejection of `dialer.call()`), else the code alone. */
+export const publicError = (code: DialerErrorCode, backendError: EngineErrorData | null): DialerError =>
+  backendError && backendError.code === code ? toDialerError(backendError) : new DialerError(code, code)
